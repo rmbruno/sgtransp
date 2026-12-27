@@ -1,0 +1,3 @@
+beneficiario;cargo;ano;mes;data_saida;data_retorno;dias;destino;motivo;portaria;valor_pago;valor_devolvido;status;url
+Elson Teixeira;Vereador;2025;3;2025-03-10;2025-03-12;2;Porto Alegre - RS;Reunião na Assembleia Legislativa e FAMURS;Portaria 015/2025;1250,00;0,00;aprovada;https://www.camarasg.rs.gov.br/
+Jana França;Vereadora;2025;4;2025-04-08;2025-04-10;2;Porto Alegre - RS;Audiência sobre emendas parlamentares na área da saúde;Portaria 024/2025;1250,00;312,50;devolvida_parcial;https://www.camarasg.rs.gov.br/

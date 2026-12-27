@@ -1,0 +1,19 @@
+{
+  "regions": ["gru1"],
+  "crons": [
+    {
+      "path": "/api/sync-tcers",
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

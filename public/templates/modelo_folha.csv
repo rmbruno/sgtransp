@@ -1,0 +1,4 @@
+nome;cargo;vinculo;lotacao;vereador;ano;mes;salario_bruto;descontos;salario_liquido;url
+Elson Teixeira;Vereador Presidente;vereador;Mesa Diretora;Elson Teixeira;2025;3;9500,00;2100,00;7400,00;https://www.camarasg.rs.gov.br/
+Maria Exemplo;Assessor Parlamentar;comissionado;Gabinete Elson Teixeira;Elson Teixeira;2025;3;3800,00;520,00;3280,00;https://www.camarasg.rs.gov.br/
+João Efetivo;Assistente Legislativo;efetivo;Secretaria Legislativa;;2025;3;4600,00;780,00;3820,00;https://www.camarasg.rs.gov.br/

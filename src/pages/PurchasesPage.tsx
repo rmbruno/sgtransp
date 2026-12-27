@@ -1,0 +1,401 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts'
+import {
+  Search,
+  Download,
+  ShoppingCart,
+  Building,
+  Wallet,
+  ExternalLink,
+  FileCheck2,
+  SlidersHorizontal,
+} from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import type { Purchase } from '../types/database'
+import { StatCard } from '../components/StatCard'
+import { formatBRL, formatDateBR, formatNumber, MONTHS_PT } from '../lib/format'
+
+const MODALITY_LABELS: Record<string, { label: string; color: string }> = {
+  pregao: { label: 'Pregão', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  concorrencia: { label: 'Concorrência', color: 'bg-sky-50 text-sky-700 border-sky-200' },
+  tomada_precos: { label: 'Tomada de Preços', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  convite: { label: 'Convite', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+  dispensa: { label: 'Dispensa', color: 'bg-amber-50 text-amber-800 border-amber-200' },
+  inexigibilidade: { label: 'Inexigibilidade', color: 'bg-orange-50 text-orange-800 border-orange-200' },
+  adesao: { label: 'Adesão / Ata', color: 'bg-teal-50 text-teal-700 border-teal-200' },
+  outro: { label: 'Empenho / Direto', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+}
+
+export function PurchasesPage() {
+  const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [year, setYear] = useState<string>('TODOS')
+  const [month, setMonth] = useState<string>('TODOS')
+  const [modality, setModality] = useState<string>('TODOS')
+  const [search, setSearch] = useState('')
+  const [showFilters, setShowFilters] = useState(false)
+  const [visibleCount, setVisibleCount] = useState(30)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    supabase
+      .from('purchases')
+      .select('*')
+      .order('commitment_date', { ascending: false })
+      .limit(2000)
+      .then(({ data }) => {
+        setPurchases((data as Purchase[]) || [])
+        setLoading(false)
+      })
+  }, [])
+
+  const years = useMemo(() => {
+    const s = new Set<number>([2024, 2025, 2026])
+    purchases.forEach((p) => s.add(p.year))
+    return Array.from(s).sort((a, b) => b - a)
+  }, [purchases])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return purchases.filter((p) => {
+      if (year !== 'TODOS' && String(p.year) !== year) return false
+      if (month !== 'TODOS' && String(p.month) !== month) return false
+      if (modality !== 'TODOS' && p.modality !== modality) return false
+      if (
+        q &&
+        !p.supplier_name.toLowerCase().includes(q) &&
+        !p.description.toLowerCase().includes(q) &&
+        !p.category.toLowerCase().includes(q) &&
+        !(p.supplier_cnpj || '').includes(q)
+      ) {
+        return false
+      }
+      return true
+    })
+  }, [purchases, year, month, modality, search])
+
+  const kpis = useMemo(() => {
+    const committed = filtered.reduce((acc, p) => acc + Number(p.amount_committed || 0), 0)
+    const paid = filtered.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0)
+    const suppliers = new Set(filtered.map((p) => p.supplier_name.toLowerCase())).size
+    const dispensaCount = filtered.filter(
+      (p) => p.modality === 'dispensa' || p.modality === 'inexigibilidade'
+    ).length
+    return { committed, paid, suppliers, dispensaCount }
+  }, [filtered])
+
+  const topSuppliers = useMemo(() => {
+    const map = new Map<string, { name: string; empenhado: number; pago: number }>()
+    for (const p of filtered) {
+      const curr = map.get(p.supplier_name) || {
+        name: p.supplier_name.length > 20 ? `${p.supplier_name.slice(0, 20)}…` : p.supplier_name,
+        empenhado: 0,
+        pago: 0,
+      }
+      curr.empenhado += Number(p.amount_committed || 0)
+      curr.pago += Number(p.amount_paid || 0)
+      map.set(p.supplier_name, curr)
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.empenhado - a.empenhado)
+      .slice(0, 6)
+  }, [filtered])
+
+  function exportCSV() {
+    const headers = ['Data', 'Empenho', 'Fornecedor', 'CNPJ', 'Categoria', 'Modalidade', 'Empenhado', 'Pago', 'Descricao']
+    const rows = filtered.map((p) => [
+      p.commitment_date || '',
+      p.commitment_number || '',
+      `"${p.supplier_name.replace(/"/g, '""')}"`,
+      p.supplier_cnpj || '',
+      `"${p.category.replace(/"/g, '""')}"`,
+      p.modality,
+      String(p.amount_committed),
+      String(p.amount_paid),
+      `"${p.description.replace(/"/g, '""')}"`,
+    ])
+    const csv = [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n')
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'sg_transparencia_compras.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const visibleItems = filtered.slice(0, visibleCount)
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4 sm:mb-6">
+        <div>
+          <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900">
+            Compras e Fornecedores
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Empenhos, empresas contratadas e modalidades (TCE-RS)
+          </p>
+        </div>
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            onClick={exportCSV}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Exportar CSV ({filtered.length})
+          </button>
+        )}
+      </div>
+
+      {/* Year Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-4">
+        <button
+          type="button"
+          onClick={() => setYear('TODOS')}
+          className={`rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 ${
+            year === 'TODOS' ? 'bg-[#0F2942] text-white' : 'bg-white border border-slate-200 text-slate-600'
+          }`}
+        >
+          Todos
+        </button>
+        {years.map((y) => (
+          <button
+            key={y}
+            type="button"
+            onClick={() => setYear(String(y))}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 ${
+              year === String(y) ? 'bg-[#0F2942] text-white' : 'bg-white border border-slate-200 text-slate-600'
+            }`}
+          >
+            {y}
+          </button>
+        ))}
+      </div>
+
+      {/* 2-Column Mobile KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-5">
+        <StatCard
+          title="Empenhado"
+          value={loading ? '—' : formatBRL(kpis.committed)}
+          subtitle={`${formatNumber(filtered.length)} empenhos`}
+          icon={<ShoppingCart className="h-4 w-4 sm:h-5 sm:w-5" />}
+          accent="navy"
+        />
+        <StatCard
+          title="Pago"
+          value={loading ? '—' : formatBRL(kpis.paid)}
+          subtitle="Liquidado / pago"
+          icon={<Wallet className="h-4 w-4 sm:h-5 sm:w-5" />}
+          accent="emerald"
+        />
+        <StatCard
+          title="Fornecedores"
+          value={loading ? '—' : formatNumber(kpis.suppliers)}
+          subtitle="Empresas distintas"
+          icon={<Building className="h-4 w-4 sm:h-5 sm:w-5" />}
+          accent="sky"
+        />
+        <StatCard
+          title="Dispensas"
+          value={loading ? '—' : formatNumber(kpis.dispensaCount)}
+          subtitle="Contratações diretas"
+          icon={<FileCheck2 className="h-4 w-4 sm:h-5 sm:w-5" />}
+          accent="amber"
+        />
+      </div>
+
+      {/* Search + Collapsible Mobile Filters */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-4 mb-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Fornecedor, CNPJ ou rubrica..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFilters((v) => !v)}
+            className={`md:hidden inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shrink-0 ${
+              showFilters ? 'border-[#0F2942] bg-[#0F2942] text-white' : 'border-slate-200 bg-slate-50 text-slate-700'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Filtros
+          </button>
+        </div>
+
+        <div className={`${showFilters ? 'grid' : 'hidden'} md:grid grid-cols-1 sm:grid-cols-2 gap-2.5`}>
+          <select
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
+          >
+            <option value="TODOS">Todos os meses</option>
+            {MONTHS_PT.map((m) => (
+              <option key={m.value} value={String(m.value)}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={modality}
+            onChange={(e) => setModality(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
+          >
+            <option value="TODOS">Todas as modalidades</option>
+            {Object.entries(MODALITY_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Top Suppliers Chart */}
+      {topSuppliers.length > 0 && (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 mb-5">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900">Maiores Fornecedores</h2>
+          <p className="text-[11px] sm:text-xs text-slate-500 mb-3">Top 6 por valor empenhado</p>
+          <div className="h-56 sm:h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={topSuppliers} layout="vertical" margin={{ left: -10, right: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis type="number" tick={{ fontSize: 10 }} />
+                <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 10 }} />
+                <Tooltip formatter={(v) => formatBRL(Number(v))} />
+                <Bar dataKey="empenhado" name="Empenhado" fill="#0F2942" radius={[0, 5, 5, 0]} />
+                <Bar dataKey="pago" name="Pago" fill="#10b981" radius={[0, 5, 5, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Cards */}
+      <div className="md:hidden space-y-2.5">
+        {visibleItems.map((p) => {
+          const mod = MODALITY_LABELS[p.modality] || MODALITY_LABELS.outro
+          return (
+            <article key={p.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 leading-snug">{p.supplier_name}</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {formatDateBR(p.commitment_date)}
+                    {p.supplier_cnpj ? ` • ${p.supplier_cnpj}` : ''}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${mod.color}`}>
+                  {mod.label}
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-[#0F2942]">{p.category}</p>
+              <p className="text-xs text-slate-600 line-clamp-2">{p.description}</p>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                <span>
+                  Empenhado: <strong className="text-slate-900">{formatBRL(p.amount_committed)}</strong>
+                </span>
+                <span>
+                  Pago: <strong className="text-emerald-700">{formatBRL(p.amount_paid)}</strong>
+                </span>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-5 py-3 font-semibold">Fornecedor / CNPJ</th>
+                <th className="px-4 py-3 font-semibold">Data / Empenho</th>
+                <th className="px-4 py-3 font-semibold">Categoria / Objeto</th>
+                <th className="px-4 py-3 font-semibold">Modalidade</th>
+                <th className="px-4 py-3 font-semibold text-right">Empenhado</th>
+                <th className="px-4 py-3 font-semibold text-right">Pago</th>
+                <th className="px-4 py-3 font-semibold text-right">Fonte</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleItems.map((p) => {
+                const mod = MODALITY_LABELS[p.modality] || MODALITY_LABELS.outro
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5">
+                      <p className="font-bold text-slate-900">{p.supplier_name}</p>
+                      {p.supplier_cnpj && (
+                        <p className="text-[11px] text-slate-500 font-mono">{p.supplier_cnpj}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap text-xs text-slate-600">
+                      <p>{formatDateBR(p.commitment_date)}</p>
+                      {p.commitment_number && (
+                        <p className="text-[11px] text-slate-400">#{p.commitment_number}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 max-w-sm">
+                      <p className="text-xs font-bold text-[#0F2942]">{p.category}</p>
+                      <p className="text-xs text-slate-600 line-clamp-2 mt-0.5">{p.description}</p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${mod.color}`}>
+                        {mod.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-semibold">{formatBRL(p.amount_committed)}</td>
+                    <td className="px-4 py-3.5 text-right font-bold text-emerald-700">
+                      {formatBRL(p.amount_paid)}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      {p.source_url && (
+                        <a
+                          href={p.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#0F2942]"
+                        >
+                          TCE-RS
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {visibleCount < filtered.length && (
+        <div className="mt-5 text-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((c) => c + 40)}
+            className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-[#0F2942] hover:bg-slate-50"
+          >
+            Mostrar mais ({filtered.length - visibleCount} restantes)
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

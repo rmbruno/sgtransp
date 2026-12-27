@@ -1,0 +1,245 @@
+import { createClient } from '@supabase/supabase-js'
+
+const PRIORITY_TYPES = [
+  'Projetos-de-Lei-Ordinaria',
+  'Projetos-de-Lei-Complementar',
+  'AnteProjetos-de-Lei',
+  'Projetos-de-Resolucao',
+  'Projetos-de-Decreto-Legislativo',
+  'Propostas-de-Emenda-a-Lei-Organica',
+  'Pedidos-de-Informacao',
+  'Requerimentos',
+  'Indicacoes',
+  'Votos-de-Louvor',
+  'Mocoes',
+  'Justificativas-de-Ausencia',
+  'Pedido-de-Licenca',
+]
+
+function normalize(str = ''): string {
+  return String(str)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function classifyCategory(contract = ''): 'normativa' | 'fiscalizacao' | 'homenagem' | 'expediente' {
+  const c = contract.toLowerCase()
+  if (c.includes('projeto') || c.includes('emenda') || c.includes('decreto') || c.includes('resolucao')) {
+    return 'normativa'
+  }
+  if (c.includes('votos') || c.includes('mocoes')) return 'homenagem'
+  if (c.includes('informacao') || c.includes('requerimento') || c.includes('cpi')) return 'fiscalizacao'
+  return 'expediente'
+}
+
+function parseNumberAndYear(titulo = '', dateStr = '') {
+  const m = String(titulo).match(/N[º°]?\s*0*(\d+)\s*\/\s*(\d{4})/i)
+  if (m) return { number: m[1], year: Number(m[2]) }
+  const year = dateStr && /^\d{4}/.test(dateStr) ? Number(dateStr.slice(0, 4)) : new Date().getFullYear()
+  return { number: 'S/N', year }
+}
+
+async function fetchJsonWeb(baseUrl: string, token: string, call: string, extra = '') {
+  const url = `${baseUrl}?keysoft=${encodeURIComponent(token)}&call=${encodeURIComponent(call)}${extra}`
+  const resp = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'SGTransparencia/1.0' },
+  })
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} em call=${call}`)
+  const txt = await resp.text()
+  if (!txt.trim()) return []
+  const parsed = JSON.parse(txt)
+  return Array.isArray(parsed) ? parsed : []
+}
+
+export default async function handler(req: any, res: any) {
+  if (req.method === 'OPTIONS') {
+    res.status(200).end()
+    return
+  }
+
+  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || ''
+
+  if (!supabaseUrl || !serviceKey) {
+    return res.status(500).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY na Vercel.' })
+  }
+
+  const authHeader = String(req.headers?.authorization || '')
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Token de autorização obrigatório.' })
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceKey)
+  const userClient = createClient(supabaseUrl, publishableKey, {
+    global: { headers: { Authorization: authHeader } },
+  })
+  const { data: userData } = await userClient.auth.getUser()
+  if (!userData?.user) return res.status(401).json({ error: 'Sessão inválida.' })
+
+  const { data: adminRow } = await adminClient
+    .from('admin_users')
+    .select('user_id')
+    .eq('user_id', userData.user.id)
+    .eq('is_active', true)
+    .maybeSingle()
+
+  if (!adminRow) return res.status(403).json({ error: 'Permissão administrativa obrigatória.' })
+
+  try {
+    const [{ data: apiCfgRow }, { data: leg }, { data: councilors }, { data: aliases }] =
+      await Promise.all([
+        adminClient.from('system_settings').select('value').eq('key', 'camara_api').maybeSingle(),
+        adminClient.from('legislatures').select('id').eq('is_current', true).single(),
+        adminClient.from('councilors').select('id, full_name, parliamentary_name'),
+        adminClient.from('person_aliases').select('councilor_id, alias_name'),
+      ])
+
+    const cfg = (apiCfgRow?.value || {}) as Record<string, unknown>
+    const baseUrl = String(
+      cfg.base_url || 'https://www.camarasg.rs.gov.br/jsonweb/web-aplicativo.php'
+    )
+    const token = String(cfg.token || process.env.CAMARA_API_TOKEN || '').trim()
+
+    if (!token) {
+      return res.status(400).json({
+        error: 'Token keysoft da Câmara não configurado em /admin → Configurações.',
+      })
+    }
+    if (!leg?.id) throw new Error('Legislatura atual não encontrada.')
+
+    const tipos = await fetchJsonWeb(baseUrl, token, 'proposicoes_tipos')
+    const tipoMap = new Map(tipos.map((t: any) => [String(t.contract), String(t.titulo)]))
+
+    const rowsToUpsert: Record<string, unknown>[] = []
+    const absenceRows: Record<string, unknown>[] = []
+    const seenIds = new Set<string>()
+
+    for (const contract of PRIORITY_TYPES) {
+      const label = tipoMap.get(contract) || contract.replace(/-/g, ' ')
+      for (let page = 1; page <= 2; page++) {
+        const items = await fetchJsonWeb(
+          baseUrl,
+          token,
+          'proposicoes',
+          `&tipo=${encodeURIComponent(contract)}&pagina=${page}`
+        )
+        if (!items || items.length === 0) break
+
+        let hasCurrent = false
+        for (const item of items) {
+          const dtIso = item.data ? String(item.data).slice(0, 10) : null
+          const { number, year } = parseNumberAndYear(item.titulo, item.data)
+          if (year < 2025) continue
+          hasCurrent = true
+
+          const summary = String(item.ementa || item.titulo || '').replace(/\s+/g, ' ').trim()
+          if (!summary) continue
+
+          const author = String(item.autoria || 'Mesa / Executivo').trim()
+          const target = normalize(author)
+          const aliasHit = (aliases || []).find((a) => normalize(a.alias_name) === target)
+          const councilorId =
+            aliasHit?.councilor_id ||
+            (councilors || []).find((c) => {
+              const pn = normalize(c.parliamentary_name).replace(/\(.*?\)/g, '').trim()
+              const fn = normalize(c.full_name)
+              return target === fn || target === pn || (pn.length >= 6 && target.includes(pn))
+            })?.id ||
+            null
+
+          const idMatch = String(item.link || '').match(/\/(\d+)(?:#|$)/)
+          const extId = idMatch ? `camarasg-${idMatch[1]}` : `camarasg-${year}-${contract}-${number}`
+          if (!seenIds.has(extId)) {
+            seenIds.add(extId)
+            rowsToUpsert.push({
+              legislature_id: leg.id,
+              councilor_id: councilorId,
+              author_name: author,
+              external_id: extId,
+              proposition_type: label,
+              category: classifyCategory(contract),
+              number,
+              year,
+              presentation_date: dtIso,
+              summary,
+              status: 'em_tramitacao',
+              is_enacted: false,
+              source_url: item.link ? String(item.link) : 'https://www.camarasg.rs.gov.br/',
+            })
+          }
+
+          if (
+            (contract === 'Justificativas-de-Ausencia' || contract === 'Pedido-de-Licenca') &&
+            councilorId &&
+            dtIso
+          ) {
+            absenceRows.push({
+              legislature_id: leg.id,
+              councilor_id: councilorId,
+              session_date: dtIso,
+              session_number: `${number}/${year}`,
+              session_type: 'ordinaria',
+              status: contract === 'Pedido-de-Licenca' ? 'licenca' : 'falta_justificada',
+              justification: summary,
+              justification_category: /saude|medic|atestad|doenc/i.test(normalize(summary))
+                ? 'saude'
+                : /viagem|porto alegre|brasilia|diaria|evento|congresso/i.test(normalize(summary))
+                ? 'viagem_oficial'
+                : contract === 'Pedido-de-Licenca'
+                ? 'licenca'
+                : 'compromisso_institucional',
+              minutes_url: item.link ? String(item.link) : null,
+            })
+          }
+        }
+        if (!hasCurrent) break
+      }
+    }
+
+    for (let i = 0; i < rowsToUpsert.length; i += 200) {
+      const { error } = await adminClient
+        .from('propositions')
+        .upsert(rowsToUpsert.slice(i, i + 200), { onConflict: 'external_id' })
+      if (error) throw error
+    }
+
+    const uniqueAbsences = Array.from(
+      new Map(
+        absenceRows.map((r) => [`${r.councilor_id}-${r.session_date}-${r.session_type}`, r])
+      ).values()
+    )
+    for (let i = 0; i < uniqueAbsences.length; i += 200) {
+      const { error } = await adminClient
+        .from('session_attendance')
+        .upsert(uniqueAbsences.slice(i, i + 200), {
+          onConflict: 'councilor_id,session_date,session_type',
+        })
+      if (error) throw error
+    }
+
+    await adminClient.from('sync_logs').insert({
+      source_name: 'camara_jsonweb_proposicoes',
+      status: 'success',
+      records_processed: rowsToUpsert.length + uniqueAbsences.length,
+      records_inserted: rowsToUpsert.length + uniqueAbsences.length,
+      triggered_by: userData.user.id,
+      finished_at: new Date().toISOString(),
+    })
+
+    return res.status(200).json({
+      ok: true,
+      propositions_synced: rowsToUpsert.length,
+      absences_synced: uniqueAbsences.length,
+      types_checked: PRIORITY_TYPES.length,
+    })
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : 'Erro ao sincronizar API da Câmara.',
+    })
+  }
+}
