@@ -12,7 +12,14 @@ import { Search, Download, Plane, RotateCcw, Wallet, CheckCircle2, SlidersHorizo
 import { supabase } from '../lib/supabase'
 import type { Diaria } from '../types/database'
 import { StatCard } from '../components/StatCard'
-import { DIARIA_STATUS_LABELS, formatBRL, formatDateBR, MONTHS_PT } from '../lib/format'
+import { DIARIA_STATUS_LABELS, formatBRL, formatDateBR, maskPublicServerName, MONTHS_PT } from '../lib/format'
+
+function getDiariaDisplayName(d: Diaria): string {
+  if (d.beneficiary_type === 'vereador' || Boolean(d.councilor_id)) {
+    return d.beneficiary_name
+  }
+  return maskPublicServerName(d.beneficiary_name)
+}
 
 export function DiariasPage() {
   const [diarias, setDiarias] = useState<Diaria[]>([])
@@ -81,8 +88,8 @@ export function DiariasPage() {
   const topBeneficiaries = useMemo(() => {
     const map = new Map<string, { name: string; liquido: number; devolvido: number }>()
     for (const d of filtered) {
-      const shortName =
-        d.beneficiary_name.length > 20 ? `${d.beneficiary_name.slice(0, 20)}…` : d.beneficiary_name
+      const shown = getDiariaDisplayName(d)
+      const shortName = shown.length > 20 ? `${shown.slice(0, 20)}…` : shown
       const curr = map.get(d.beneficiary_name) || {
         name: shortName,
         liquido: 0,
@@ -114,7 +121,7 @@ export function DiariasPage() {
       'Status',
     ]
     const rows = filtered.map((d) => [
-      `"${d.beneficiary_name.replace(/"/g, '""')}"`,
+      `"${getDiariaDisplayName(d).replace(/"/g, '""')}"`,
       `"${d.beneficiary_role.replace(/"/g, '""')}"`,
       d.beneficiary_type,
       String(d.year),
@@ -360,7 +367,7 @@ export function DiariasPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                        {d.beneficiary_name}
+                        {getDiariaDisplayName(d)}
                       </h3>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {d.beneficiary_role} • {formatDateBR(d.departure_date)}
@@ -432,7 +439,7 @@ export function DiariasPage() {
                     return (
                       <tr key={d.id} className="hover:bg-slate-50/70">
                         <td className="px-5 py-3.5">
-                          <p className="font-bold text-slate-900">{d.beneficiary_name}</p>
+                          <p className="font-bold text-slate-900">{getDiariaDisplayName(d)}</p>
                           <p className="text-xs text-slate-500">{d.beneficiary_role}</p>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-xs text-slate-600">

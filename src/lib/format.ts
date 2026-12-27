@@ -46,6 +46,64 @@ export function getInitials(name: string): string {
     .join('')
 }
 
+const INSTITUTIONAL_KEYWORDS = [
+  'folha de pagamento',
+  'estagiario',
+  'servidor',
+  'camara',
+  'prefeitura',
+  'fgts',
+  'inss',
+  'caixa ',
+  'banco ',
+  'ltda',
+  's/a',
+  's.a',
+  'eireli',
+  'me ',
+  'epp',
+  'associacao',
+  'fundacao',
+  'instituto',
+  'sindicato',
+  'secretaria',
+]
+
+const NAME_PARTICLES = new Set(['da', 'de', 'do', 'das', 'dos', 'e'])
+
+/**
+ * LGPD-compliant public display name for non-elected public servants:
+ * Keeps first name + surname initials (e.g., "PAULO CESAR ALVES DA SILVA" -> "Paulo C. A. S."),
+ * while preserving institutional/consolidated labels intact.
+ */
+export function maskPublicServerName(rawName: string | null | undefined): string {
+  const clean = String(rawName || '').trim().replace(/\s+/g, ' ')
+  if (!clean) return 'Servidor'
+
+  const lower = clean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+  if (INSTITUTIONAL_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return clean
+  }
+
+  const parts = clean.split(' ').filter(Boolean)
+  if (parts.length === 1) {
+    return parts[0].charAt(0).toUpperCase() + parts[0].slice(1).toLowerCase()
+  }
+
+  const first = parts[0].charAt(0).toUpperCase() + parts[0].slice(1).toLowerCase()
+  const initials = parts
+    .slice(1)
+    .filter((p) => !NAME_PARTICLES.has(p.toLowerCase()))
+    .map((p) => `${p.charAt(0).toUpperCase()}.`)
+    .join(' ')
+
+  return initials ? `${first} ${initials}` : first
+}
+
 export const PROPOSITION_CATEGORY_LABELS: Record<string, { label: string; color: string }> = {
   normativa: { label: 'Normativa (Lei/Resolução)', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   fiscalizacao: { label: 'Fiscalização', color: 'bg-sky-50 text-sky-700 border-sky-200' },

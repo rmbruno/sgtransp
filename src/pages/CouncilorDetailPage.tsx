@@ -26,6 +26,7 @@ import {
   formatDateBR,
   formatNumber,
   getInitials,
+  maskPublicServerName,
 } from '../lib/format'
 import { StatCard } from '../components/StatCard'
 import { PropositionXRayCard } from '../components/PropositionXRayCard'
@@ -586,7 +587,7 @@ export function CouncilorDetailPage() {
               <ul className="space-y-3">
                 {staff.map((s) => (
                   <li key={s.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                    <p className="font-bold text-sm text-slate-900">{s.full_name}</p>
+                    <p className="font-bold text-sm text-slate-900">{maskPublicServerName(s.full_name)}</p>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {s.role_title} {s.appointment_ordinance ? `• ${s.appointment_ordinance}` : ''}
                     </p>

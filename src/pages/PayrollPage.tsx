@@ -13,7 +13,14 @@ import { Search, Download, Banknote, Users, Briefcase, Wallet } from 'lucide-rea
 import { supabase } from '../lib/supabase'
 import type { PayrollRecord } from '../types/database'
 import { StatCard } from '../components/StatCard'
-import { formatBRL, formatNumber, getMonthShort, MONTHS_PT } from '../lib/format'
+import { formatBRL, formatNumber, getMonthShort, maskPublicServerName, MONTHS_PT } from '../lib/format'
+
+function getPayrollDisplayName(r: PayrollRecord): string {
+  if (r.employment_type === 'vereador' || Boolean(r.councilor_id)) {
+    return r.person_name
+  }
+  return maskPublicServerName(r.person_name)
+}
 
 const EMPLOYMENT_LABELS: Record<string, { label: string; color: string }> = {
   vereador: { label: 'Vereador', color: 'bg-[#0F2942]/10 text-[#0F2942] border-[#0F2942]/20' },
@@ -112,7 +119,7 @@ export function PayrollPage() {
   function exportCSV() {
     const headers = ['Nome', 'Cargo', 'Vinculo', 'Lotacao', 'Ano', 'Mes', 'Bruto', 'Descontos', 'Liquido']
     const rows = filtered.map((r) => [
-      `"${r.person_name.replace(/"/g, '""')}"`,
+      `"${getPayrollDisplayName(r).replace(/"/g, '""')}"`,
       `"${r.role_title.replace(/"/g, '""')}"`,
       r.employment_type,
       `"${(r.department || '').replace(/"/g, '""')}"`,
@@ -316,7 +323,7 @@ export function PayrollPage() {
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5">
-                        <p className="font-bold text-slate-900">{r.person_name}</p>
+                        <p className="font-bold text-slate-900">{getPayrollDisplayName(r)}</p>
                         <p className="text-xs text-slate-500">{r.role_title}</p>
                       </td>
                       <td className="px-4 py-3.5">
