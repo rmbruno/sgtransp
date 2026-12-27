@@ -278,7 +278,7 @@ export function ComparePage() {
     if (selected.length === 0) return
     const periodLabel = year === 'TODOS' ? '2024–2026' : year
     const lines = [
-      `📊 *SG Transparência — Comparativo de Vereadores (${periodLabel})*`,
+      `📊 *SG Transparente — Comparativo de Vereadores (${periodLabel})*`,
       `Média da Câmara: ${chamberAvg.normative} PLs | ${formatBRL(chamberAvg.diariasNet)} diárias | ${chamberAvg.absences} ausências`,
       '',
       ...selected.map(

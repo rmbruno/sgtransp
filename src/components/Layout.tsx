@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
-  Landmark,
   LayoutDashboard,
   Users,
   FileText,
@@ -18,6 +17,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import logoImg from '../assets/logo.png'
 
 const NAV_ITEMS = [
   { to: '/painel', label: 'Painel', icon: LayoutDashboard },
@@ -51,12 +51,14 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-14 sm:h-16 items-center justify-between gap-3">
             <Link to="/" className="flex items-center gap-2.5 group min-w-0">
-              <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2942] text-white group-hover:bg-[#163a5c] transition-colors">
-                <Landmark className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
+              <img
+                src={logoImg}
+                alt="SG Transparente — Brasão de São Gabriel"
+                className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 object-contain transition-transform group-hover:scale-105"
+              />
               <div className="leading-tight truncate">
                 <span className="block text-sm sm:text-base font-extrabold tracking-tight text-[#0F2942]">
-                  SG Transparência
+                  SG Transparente
                 </span>
                 <span className="block text-[10px] sm:text-[11px] font-medium text-slate-500">
                   Câmara de São Gabriel • RS
@@ -232,7 +234,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <p className="text-xs sm:text-sm font-bold text-[#0F2942]">
-                SG Transparência — Observatório Cívico de São Gabriel (RS)
+                SG Transparente — Observatório Cívico de São Gabriel (RS)
               </p>
               <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 max-w-2xl">
                 Dados públicos oficiais (Lei nº 12.527/2011) da Câmara Municipal de Vereadores de São
