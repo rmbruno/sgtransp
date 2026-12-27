@@ -26,7 +26,7 @@ import {
   parseCSV,
 } from '../lib/camaraImporter'
 import { extractTextFromPdf } from '../lib/pdfText'
-import type { Commission, Councilor, PersonAlias, SyncLog, SystemSetting } from '../types/database'
+import type { Commission, Councilor, PersonAlias, StaffMember, SyncLog, SystemSetting } from '../types/database'
 import { formatDateBR } from '../lib/format'
 
 interface CommissionMemberAdminRow {
@@ -80,6 +80,8 @@ export function AdminPage() {
   const [councilors, setCouncilors] = useState<Councilor[]>([])
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [commissionMembers, setCommissionMembers] = useState<CommissionMemberAdminRow[]>([])
+  const [staffList, setStaffList] = useState<StaffMember[]>([])
+  const [linkStaffForm, setLinkStaffForm] = useState({ staff_id: '', councilor_id: '', ordinance: '' })
   const [aliases, setAliases] = useState<PersonAlias[]>([])
   const [legislatureId, setLegislatureId] = useState<string>('')
   const [logs, setLogs] = useState<SyncLog[]>([])
@@ -120,13 +122,14 @@ export function AdminPage() {
   const [nvidiaRpm, setNvidiaRpm] = useState(40)
 
   async function loadAdminData() {
-    const [legRes, cRes, cmRes, cmmRes, alRes, logRes, setRes, propStatsRes] = await Promise.all([
+    const [legRes, cRes, cmRes, cmmRes, stRes, alRes, logRes, setRes, propStatsRes] = await Promise.all([
       supabase.from('legislatures').select('id').eq('is_current', true).maybeSingle(),
       supabase.from('councilors').select('*').order('parliamentary_name'),
       supabase.from('commissions').select('*').eq('is_active', true).order('name'),
       supabase
         .from('commission_members')
         .select('id, role, commissions(name, acronym), councilors(parliamentary_name)'),
+      supabase.from('staff_members').select('*').eq('is_active', true).order('full_name'),
       supabase.from('person_aliases').select('*').order('alias_name'),
       supabase.from('sync_logs').select('*').order('started_at', { ascending: false }).limit(20),
       supabase.from('system_settings').select('*'),
@@ -148,6 +151,7 @@ export function AdminPage() {
     setAiPendingCount(pStats.filter((p) => !p.ai_analyzed_at).length)
     setCommissions((cmRes.data as Commission[]) || [])
     setCommissionMembers((cmmRes.data as unknown as CommissionMemberAdminRow[]) || [])
+    setStaffList((stRes.data as StaffMember[]) || [])
     setAliases((alRes.data as PersonAlias[]) || [])
     setLogs((logRes.data as SyncLog[]) || [])
 
@@ -584,6 +588,28 @@ export function AdminPage() {
   async function handleRemoveCommissionMember(id: string) {
     await supabase.from('commission_members').delete().eq('id', id)
     await loadAdminData()
+  }
+
+  async function handleLinkExistingStaff(e: FormEvent) {
+    e.preventDefault()
+    setFeedback(null)
+    if (!linkStaffForm.staff_id || !linkStaffForm.councilor_id) return
+    const c = councilors.find((x) => x.id === linkStaffForm.councilor_id)
+    const { error } = await supabase
+      .from('staff_members')
+      .update({
+        councilor_id: linkStaffForm.councilor_id,
+        department: c ? `Gabinete ${c.parliamentary_name}` : undefined,
+        appointment_ordinance: linkStaffForm.ordinance.trim() || undefined,
+      })
+      .eq('id', linkStaffForm.staff_id)
+    if (error) {
+      setFeedback({ type: 'err', msg: error.message })
+    } else {
+      setFeedback({ type: 'ok', msg: 'Assessor do TCE-RS vinculado ao gabinete com sucesso!' })
+      setLinkStaffForm({ staff_id: '', councilor_id: '', ordinance: '' })
+      await loadAdminData()
+    }
   }
 
   async function handleAddStaff(e: FormEvent) {
@@ -1413,6 +1439,58 @@ export function AdminPage() {
 
           {/* Staff / Advisors + Aliases */}
           <div className="space-y-6">
+            <form onSubmit={handleLinkExistingStaff} className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 space-y-3">
+              <h2 className="text-base font-bold text-slate-900">
+                Vincular CC do TCE-RS a um Gabinete (1 clique)
+              </h2>
+              <p className="text-xs text-slate-600">
+                Selecione um dos <strong>{staffList.filter((s) => !s.councilor_id).length}</strong>{' '}
+                cargos em comissão já descobertos do TCE-RS e vincule ao gabinete correspondente (na
+                área pública o nome aparece abreviado pela LGPD).
+              </p>
+              <select
+                required
+                value={linkStaffForm.staff_id}
+                onChange={(e) => setLinkStaffForm((p) => ({ ...p, staff_id: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Selecione o servidor/CC descoberto...</option>
+                {staffList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name} — {s.role_title} {s.councilor_id ? '(Já vinculado)' : ''}
+                  </option>
+                ))}
+              </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  required
+                  value={linkStaffForm.councilor_id}
+                  onChange={(e) => setLinkStaffForm((p) => ({ ...p, councilor_id: e.target.value }))}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Gabinete do Vereador...</option>
+                  {councilors.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.parliamentary_name} ({c.party})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={linkStaffForm.ordinance}
+                  onChange={(e) => setLinkStaffForm((p) => ({ ...p, ordinance: e.target.value }))}
+                  placeholder="Portaria (opcional)"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                Vincular ao Gabinete
+              </button>
+            </form>
+
             <form onSubmit={handleAddStaff} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
               <h2 className="text-base font-bold text-slate-900">Cadastrar Assessor em Gabinete</h2>
               <select

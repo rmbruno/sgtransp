@@ -43,6 +43,7 @@ interface StaffRow {
   role_title: string
   employment_type: string
   appointment_ordinance: string | null
+  start_date: string | null
   is_active: boolean
 }
 
@@ -97,7 +98,7 @@ export function CouncilorDetailPage() {
             .eq('councilor_id', c.id),
           supabase
             .from('staff_members')
-            .select('id, full_name, role_title, employment_type, appointment_ordinance, is_active')
+            .select('id, full_name, role_title, employment_type, appointment_ordinance, start_date, is_active')
             .eq('councilor_id', c.id)
             .eq('is_active', true),
           supabase
@@ -570,26 +571,49 @@ export function CouncilorDetailPage() {
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mb-4">
-              <Users className="h-4 w-4 text-[#0F2942]" />
-              Assessores Vinculados ao Gabinete ({staff.length})
-            </h3>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#0F2942]" />
+                Pessoal do Gabinete ({1 + staff.length} {staff.length === 0 ? 'pessoa' : 'pessoas'})
+              </h3>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                LGPD Ativo
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mb-3">
+              1 Vereador titular + <strong>{staff.length}</strong>{' '}
+              {staff.length === 1 ? 'assessor vinculado' : 'assessores vinculados'} (nomes de
+              servidores exibidos de forma abreviada).
+            </p>
             {staff.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                Nenhum assessor vinculado individualmente a este gabinete ainda. Os 62 cargos em
-                comissão identificados no TCE-RS podem ser consultados em{' '}
-                <Link to="/estrutura" className="text-[#0F2942] font-semibold underline">
-                  Comissões e Estrutura
-                </Link>
-                .
-              </p>
+              <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-4 text-xs text-slate-600 space-y-1.5">
+                <p>
+                  Nenhum assessor vinculado individualmente a este gabinete ainda.
+                </p>
+                <p>
+                  Consulte os 60 cargos em comissão identificados no TCE-RS em{' '}
+                  <Link to="/estrutura" className="text-[#0F2942] font-bold underline">
+                    Comissões e Gabinetes
+                  </Link>
+                  .
+                </p>
+              </div>
             ) : (
-              <ul className="space-y-3">
+              <ul className="space-y-2.5">
                 {staff.map((s) => (
                   <li key={s.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                    <p className="font-bold text-sm text-slate-900">{maskPublicServerName(s.full_name)}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-sm text-slate-900">
+                        {maskPublicServerName(s.full_name)}
+                      </p>
+                      <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 uppercase">
+                        {s.employment_type === 'comissionado' ? 'CC' : s.employment_type}
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      {s.role_title} {s.appointment_ordinance ? `• ${s.appointment_ordinance}` : ''}
+                      {s.role_title}
+                      {s.appointment_ordinance ? ` • ${s.appointment_ordinance}` : ''}
+                      {s.start_date ? ` • Desde ${formatDateBR(s.start_date)}` : ''}
                     </p>
                   </li>
                 ))}

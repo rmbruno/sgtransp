@@ -70,7 +70,11 @@ export function StructurePage() {
   const [diarias, setDiarias] = useState<DiariaLite[]>([])
   const [year, setYear] = useState<'2026' | '2025' | '2024' | 'TODOS'>('2026')
   const [tab, setTab] = useState<'comissoes' | 'gabinetes' | 'cargos'>('comissoes')
-  const [cabinetStatus, setCabinetStatus] = useState<'ATIVOS' | 'TODOS'>('ATIVOS')
+  const [cabinetStatus, setCabinetStatus] = useState<'ATIVOS' | 'AFASTADOS' | 'TODOS'>('ATIVOS')
+  const [cabinetSearch, setCabinetSearch] = useState('')
+  const [cabinetParty, setCabinetParty] = useState('TODOS')
+  const [cabinetFilter, setCabinetFilter] = useState<'TODOS' | 'COM_EQUIPE' | 'COM_COMISSAO'>('TODOS')
+  const [cabinetSort, setCabinetSort] = useState<'custo' | 'diarias' | 'assessores' | 'nome'>('custo')
   const [roleFilter, setRoleFilter] = useState<string>('TODOS')
   const [staffSearch, setStaffSearch] = useState('')
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({})
@@ -174,12 +178,47 @@ export function StructurePage() {
     })
   }, [ccStaff, roleFilter, staffSearch])
 
+  const cabinetParties = useMemo(() => {
+    return ['TODOS', ...Array.from(new Set(councilors.map((c) => c.party).filter(Boolean))).sort()]
+  }, [councilors])
+
   const filteredCabinets = useMemo(() => {
-    return councilors.filter((c) => {
-      if (cabinetStatus === 'ATIVOS' && c.status !== 'em_exercicio') return false
-      return true
-    })
-  }, [councilors, cabinetStatus])
+    const q = cabinetSearch.trim().toLowerCase()
+    return councilors
+      .filter((c) => {
+        if (cabinetStatus === 'ATIVOS' && c.status !== 'em_exercicio') return false
+        if (cabinetStatus === 'AFASTADOS' && c.status !== 'afastado' && c.status !== 'licenciado') return false
+        if (cabinetParty !== 'TODOS' && c.party !== cabinetParty) return false
+
+        const cStaff = staff.filter((s) => s.councilor_id === c.id)
+        const cComms = members.filter((m) => m.councilors?.id === c.id)
+        if (cabinetFilter === 'COM_EQUIPE' && cStaff.length === 0) return false
+        if (cabinetFilter === 'COM_COMISSAO' && cComms.length === 0) return false
+
+        if (q) {
+          const matchesName =
+            c.full_name.toLowerCase().includes(q) ||
+            c.parliamentary_name.toLowerCase().includes(q) ||
+            c.party.toLowerCase().includes(q)
+          const matchesStaff = cStaff.some(
+            (s) =>
+              maskPublicServerName(s.full_name).toLowerCase().includes(q) ||
+              s.role_title.toLowerCase().includes(q)
+          )
+          if (!matchesName && !matchesStaff) return false
+        }
+        return true
+      })
+      .sort((a, b) => {
+        const dA = diariasByCouncilor.get(a.id) || 0
+        const dB = diariasByCouncilor.get(b.id) || 0
+        const sA = staff.filter((s) => s.councilor_id === a.id).length
+        const sB = staff.filter((s) => s.councilor_id === b.id).length
+        if (cabinetSort === 'custo' || cabinetSort === 'diarias') return dB - dA
+        if (cabinetSort === 'assessores') return sB - sA
+        return a.full_name.localeCompare(b.full_name, 'pt-BR')
+      })
+  }, [councilors, cabinetStatus, cabinetParty, cabinetFilter, cabinetSearch, cabinetSort, staff, members, diariasByCouncilor])
 
   const permanentCommissions = commissions.filter((c) => c.type === 'permanente')
   const specialCommissions = commissions.filter((c) => c.type !== 'permanente')
@@ -455,34 +494,92 @@ export function StructurePage() {
       {/* TAB 2: Gabinetes */}
       {tab === 'gabinetes' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCabinetStatus('ATIVOS')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold border ${
-                  cabinetStatus === 'ATIVOS'
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-600 border-slate-200'
-                }`}
-              >
-                Em exercício ({councilors.filter((c) => c.status === 'em_exercicio').length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setCabinetStatus('TODOS')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold border ${
-                  cabinetStatus === 'TODOS'
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-600 border-slate-200'
-                }`}
-              >
-                Todos ({councilors.length})
-              </button>
-            </div>
+          {/* Status Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => setCabinetStatus('ATIVOS')}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold border shrink-0 ${
+                cabinetStatus === 'ATIVOS'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              Em exercício ({councilors.filter((c) => c.status === 'em_exercicio').length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCabinetStatus('AFASTADOS')}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold border shrink-0 ${
+                cabinetStatus === 'AFASTADOS'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              Afastados / Lic. ({councilors.filter((c) => c.status === 'afastado' || c.status === 'licenciado').length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCabinetStatus('TODOS')}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold border shrink-0 ${
+                cabinetStatus === 'TODOS'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-600 border-slate-200'
+              }`}
+            >
+              Todos ({councilors.length})
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* Search + Party + Composition + Sort Filters */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={cabinetSearch}
+                onChange={(e) => setCabinetSearch(e.target.value)}
+                placeholder="Buscar vereador, partido..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
+              />
+            </div>
+            <select
+              value={cabinetParty}
+              onChange={(e) => setCabinetParty(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
+            >
+              {cabinetParties.map((p) => (
+                <option key={p} value={p}>
+                  {p === 'TODOS' ? 'Todos os partidos' : p}
+                </option>
+              ))}
+            </select>
+            <select
+              value={cabinetFilter}
+              onChange={(e) => setCabinetFilter(e.target.value as typeof cabinetFilter)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
+            >
+              <option value="TODOS">Todos os gabinetes</option>
+              <option value="COM_EQUIPE">Com assessores vinculados</option>
+              <option value="COM_COMISSAO">Com participação em comissões</option>
+            </select>
+            <select
+              value={cabinetSort}
+              onChange={(e) => setCabinetSort(e.target.value as typeof cabinetSort)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
+            >
+              <option value="custo">Ordenar: Maior Custo Estimado</option>
+              <option value="assessores">Ordenar: Mais Assessores</option>
+              <option value="nome">Ordenar: Nome (A–Z)</option>
+            </select>
+          </div>
+
+          {filteredCabinets.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center text-xs sm:text-sm text-slate-500">
+              Nenhum gabinete encontrado com os filtros selecionados.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredCabinets.map((c) => {
               const cabinetStaff = staff.filter((s) => s.councilor_id === c.id)
               const cComms = members.filter((m) => m.councilors?.id === c.id)
@@ -581,7 +678,8 @@ export function StructurePage() {
                 </div>
               )
             })}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
