@@ -33,8 +33,12 @@ interface CommissionMemberRow {
 
 interface PayrollLite {
   year: number
+  month: number
+  person_name: string
+  role_title: string | null
   employment_type: string
   gross_salary: number
+  external_hash: string | null
 }
 
 interface DiariaLite {
@@ -69,13 +73,15 @@ export function StructurePage() {
   const [payroll, setPayroll] = useState<PayrollLite[]>([])
   const [diarias, setDiarias] = useState<DiariaLite[]>([])
   const [year, setYear] = useState<'2026' | '2025' | '2024' | 'TODOS'>('2026')
-  const [tab, setTab] = useState<'comissoes' | 'gabinetes' | 'cargos'>('comissoes')
+  const [tab, setTab] = useState<'comissoes' | 'gabinetes' | 'setores' | 'cargos'>('comissoes')
+  const [sectorFilter, setSectorFilter] = useState<'TODOS' | 'CENTENARIO' | 'ANEXO'>('TODOS')
   const [cabinetStatus, setCabinetStatus] = useState<'ATIVOS' | 'AFASTADOS' | 'TODOS'>('ATIVOS')
   const [cabinetSearch, setCabinetSearch] = useState('')
   const [cabinetParty, setCabinetParty] = useState('TODOS')
   const [cabinetFilter, setCabinetFilter] = useState<'TODOS' | 'COM_EQUIPE' | 'COM_COMISSAO'>('TODOS')
   const [cabinetSort, setCabinetSort] = useState<'custo' | 'diarias' | 'assessores' | 'nome'>('custo')
   const [roleFilter, setRoleFilter] = useState<string>('TODOS')
+  const [empFilter, setEmpFilter] = useState<'TODOS' | 'comissionado' | 'efetivo'>('TODOS')
   const [staffSearch, setStaffSearch] = useState('')
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
@@ -88,7 +94,10 @@ export function StructurePage() {
         .select('id, commission_id, role, councilors(id, parliamentary_name, full_name, slug, party, photo_url)'),
       supabase.from('councilors').select('*').order('parliamentary_name'),
       supabase.from('staff_members').select('*').eq('is_active', true).order('role_title').order('full_name'),
-      supabase.from('payroll_records').select('year, employment_type, gross_salary').limit(2000),
+      supabase
+        .from('payroll_records')
+        .select('year, month, person_name, role_title, employment_type, gross_salary, external_hash')
+        .limit(2000),
       supabase.from('diarias').select('councilor_id, beneficiary_name, year, amount_net').limit(2000),
     ]).then(([cmRes, memRes, cRes, stRes, payRes, dRes]) => {
       setCommissions((cmRes.data as Commission[]) || [])
@@ -146,37 +155,105 @@ export function StructurePage() {
     return map
   }, [diarias, yearNum])
 
+  const officialCargoSummary = useMemo(() => {
+    const rows = payroll.filter((p) => p.external_hash?.startsWith('pronim-cargo-2026-11-'))
+    return rows
+      .map((r) => {
+        const match = r.person_name.match(/\((\d+)\s+/)
+        return {
+          role: r.role_title || r.person_name,
+          count: match ? Number(match[1]) : 1,
+          employment_type: r.employment_type,
+          gross: Number(r.gross_salary || 0),
+        }
+      })
+      .sort((a, b) => b.count - a.count || b.gross - a.gross)
+  }, [payroll])
+
+  const sectorGroups = useMemo(() => {
+    const map = new Map<string, StaffMember[]>()
+    for (const s of staff) {
+      if (s.employment_type === 'vereador') continue
+      if (s.assignment_type === 'gabinete') continue
+      const dept = (s.department || 'Cargo em Comissão (Pós-Organograma Jul/2026)').trim()
+      const list = map.get(dept) || []
+      list.push(s)
+      map.set(dept, list)
+    }
+    return Array.from(map.entries())
+      .map(([name, list]) => {
+        const sorted = [...list].sort((a, b) => Number(b.gross_salary || 0) - Number(a.gross_salary || 0))
+        const ccCount = sorted.filter((s) => s.employment_type === 'comissionado').length
+        const efCount = sorted.filter((s) => s.employment_type === 'efetivo').length
+        const monthlyGross = sorted.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
+        const isAnexo = name.toLowerCase().includes('(anexo)')
+        return { name, list: sorted, ccCount, efCount, monthlyGross, isAnexo }
+      })
+      .sort((a, b) => b.monthlyGross - a.monthlyGross)
+  }, [staff])
+
+  const filteredSectorGroups = useMemo(() => {
+    return sectorGroups.filter((g) => {
+      if (sectorFilter === 'ANEXO') return g.isAnexo
+      if (sectorFilter === 'CENTENARIO') return !g.isAnexo
+      return true
+    })
+  }, [sectorGroups, sectorFilter])
+
+  const outsideCabinetAdvisors = useMemo(() => {
+    return staff
+      .filter(
+        (s) =>
+          s.role_title.toLowerCase().includes('assessor') &&
+          s.role_title.toLowerCase().includes('parlamentar') &&
+          s.assignment_type !== 'gabinete'
+      )
+      .sort((a, b) => Number(b.gross_salary || 0) - Number(a.gross_salary || 0))
+  }, [staff])
+
   const ccStaff = useMemo(
     () => staff.filter((s) => s.employment_type === 'comissionado'),
     [staff]
   )
 
+  const activeNonElectedStaff = useMemo(
+    () =>
+      staff.filter((s) => {
+        if (empFilter === 'comissionado') return s.employment_type === 'comissionado'
+        if (empFilter === 'efetivo') return s.employment_type === 'efetivo'
+        return s.employment_type !== 'vereador'
+      }),
+    [staff, empFilter]
+  )
+
   const roleGroups = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const s of ccStaff) {
+    for (const s of activeNonElectedStaff) {
       const role = s.role_title.trim() || 'Cargo em Comissão'
       counts.set(role, (counts.get(role) || 0) + 1)
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
-  }, [ccStaff])
+  }, [activeNonElectedStaff])
 
   const filteredCcStaff = useMemo(() => {
     const q = staffSearch.trim().toLowerCase()
-    return ccStaff.filter((s) => {
-      if (roleFilter !== 'TODOS' && s.role_title !== roleFilter) return false
-      if (q) {
-        const masked = maskPublicServerName(s.full_name).toLowerCase()
-        if (
-          !masked.includes(q) &&
-          !s.role_title.toLowerCase().includes(q) &&
-          !(s.department || '').toLowerCase().includes(q)
-        ) {
-          return false
+    return activeNonElectedStaff
+      .filter((s) => {
+        if (roleFilter !== 'TODOS' && s.role_title !== roleFilter) return false
+        if (q) {
+          const masked = maskPublicServerName(s.full_name).toLowerCase()
+          if (
+            !masked.includes(q) &&
+            !s.role_title.toLowerCase().includes(q) &&
+            !(s.department || '').toLowerCase().includes(q)
+          ) {
+            return false
+          }
         }
-      }
-      return true
-    })
-  }, [ccStaff, roleFilter, staffSearch])
+        return true
+      })
+      .sort((a, b) => Number(b.gross_salary || 0) - Number(a.gross_salary || 0))
+  }, [activeNonElectedStaff, roleFilter, staffSearch])
 
   const cabinetParties = useMemo(() => {
     return ['TODOS', ...Array.from(new Set(councilors.map((c) => c.party).filter(Boolean))).sort()]
@@ -363,12 +440,13 @@ export function StructurePage() {
         </section>
       )}
 
-      {/* 3-Tab Switcher */}
+      {/* 4-Tab Switcher */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto no-scrollbar">
         {[
           { id: 'comissoes' as const, label: `Comissões (${commissions.length})`, icon: Award },
           { id: 'gabinetes' as const, label: `Gabinetes (${filteredCabinets.length})`, icon: Users },
-          { id: 'cargos' as const, label: `Cargos em Comissão (${ccStaff.length})`, icon: Briefcase },
+          { id: 'setores' as const, label: `Setores da Casa (${sectorGroups.length})`, icon: Building2 },
+          { id: 'cargos' as const, label: `Servidores (${staff.filter((s) => s.employment_type !== 'vereador').length})`, icon: Briefcase },
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -641,21 +719,91 @@ export function StructurePage() {
 
                     {/* Linked advisors (LGPD masked) */}
                     <div className="mt-3 pt-3 border-t border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">
-                        Equipe vinculada ({cabinetStaff.length})
-                      </p>
-                      {cabinetStaff.length > 0 ? (
-                        <ul className="space-y-1.5">
-                          {cabinetStaff.map((s) => (
-                            <li key={s.id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
-                              <span className="font-semibold text-slate-800">
-                                {maskPublicServerName(s.full_name)}
+                      {cabinetStaff.length > 0 ? (() => {
+                        const directStaff = cabinetStaff.filter(
+                          (s) => !s.assignment_type || s.assignment_type === 'gabinete'
+                        )
+                        const externalStaff = cabinetStaff.filter(
+                          (s) =>
+                            s.assignment_type === 'orgao_presidido' ||
+                            s.assignment_type === 'indicacao_setor'
+                        )
+                        const totalMonthlyGross = cabinetStaff.reduce(
+                          (a, b) => a + Number(b.gross_salary || 0),
+                          0
+                        )
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-400">
+                              <span>
+                                Gabinete ({directStaff.length})
+                                {externalStaff.length > 0
+                                  ? ` + Órgão/Setor (${externalStaff.length})`
+                                  : ''}
                               </span>
-                              <span className="block text-[10px] text-slate-500">{s.role_title}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
+                              {totalMonthlyGross > 0 && (
+                                <span className="text-emerald-700">
+                                  {formatBRL(totalMonthlyGross)}/mês
+                                </span>
+                              )}
+                            </div>
+                            {directStaff.length > 0 && (
+                              <ul className="space-y-1.5">
+                                {directStaff.map((s) => (
+                                  <li
+                                    key={s.id}
+                                    className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs flex items-center justify-between gap-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-semibold text-slate-800 block truncate">
+                                        {maskPublicServerName(s.full_name)}
+                                      </span>
+                                      <span className="block text-[10px] text-slate-500 truncate">
+                                        {s.role_title}
+                                      </span>
+                                    </div>
+                                    {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                                      <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
+                                        {formatBRL(Number(s.gross_salary))}
+                                      </span>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {externalStaff.length > 0 && (
+                              <div className="pt-1.5 border-t border-indigo-100 space-y-1.5">
+                                <p className="text-[10px] font-bold uppercase text-indigo-600">
+                                  Órgão Presidido / Setor Externo ({externalStaff.length})
+                                </p>
+                                <ul className="space-y-1.5">
+                                  {externalStaff.map((s) => (
+                                    <li
+                                      key={s.id}
+                                      className="rounded-lg bg-indigo-50/60 border border-indigo-100 px-2.5 py-1.5 text-xs flex items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <span className="font-semibold text-slate-800 block truncate">
+                                          {maskPublicServerName(s.full_name)}
+                                        </span>
+                                        <span className="block text-[10px] text-indigo-700 truncate">
+                                          {s.role_title}
+                                          {s.department ? ` • ${s.department}` : ''}
+                                        </span>
+                                      </div>
+                                      {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                                        <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
+                                          {formatBRL(Number(s.gross_salary))}
+                                        </span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })() : (
                         <p className="text-[11px] text-slate-400">
                           Lotação individual por portaria em atualização.
                         </p>
@@ -683,7 +831,133 @@ export function StructurePage() {
         </div>
       )}
 
-      {/* TAB 3: Cargos em Comissão (Agrupados + LGPD) */}
+      {/* TAB 3: Setores da Casa (Edifício Centenário & Prédio Anexo) */}
+      {tab === 'setores' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  Setores Administrativos da Câmara (Centenário & Prédio Anexo)
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Distribuição dos{' '}
+                  <strong>{sectorGroups.reduce((a, b) => a + b.list.length, 0)} servidores</strong>{' '}
+                  alocados fora dos 15 gabinetes (CCs + Efetivos), com folha bruta mensal por setor
+                  (Nov/2026).
+                </p>
+              </div>
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                Total Setores:{' '}
+                {formatBRL(sectorGroups.reduce((a, b) => a + b.monthlyGross, 0))}/mês
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'TODOS' as const, label: `Todos (${sectorGroups.length})` },
+                {
+                  id: 'CENTENARIO' as const,
+                  label: `Edifício Centenário (${sectorGroups.filter((g) => !g.isAnexo).length})`,
+                },
+                {
+                  id: 'ANEXO' as const,
+                  label: `Prédio Anexo (${sectorGroups.filter((g) => g.isAnexo).length})`,
+                },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setSectorFilter(pill.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 border ${
+                    sectorFilter === pill.id
+                      ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredSectorGroups.map((sec) => (
+              <div
+                key={sec.name}
+                className="rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold mb-1 ${
+                          sec.isAnexo
+                            ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {sec.isAnexo ? 'Prédio Anexo' : 'Edifício Centenário'}
+                      </span>
+                      <h3 className="text-sm font-extrabold text-slate-900 leading-snug">
+                        {sec.name.replace(/\s*\(Anexo\)/i, '')}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {sec.list.length} {sec.list.length === 1 ? 'servidor' : 'servidores'}
+                        {sec.ccCount > 0 ? ` • ${sec.ccCount} CC` : ''}
+                        {sec.efCount > 0 ? ` • ${sec.efCount} Efetivo` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <ul className="space-y-1.5">
+                    {sec.list.map((s) => (
+                      <li
+                        key={s.id}
+                        className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-slate-800 truncate">
+                              {maskPublicServerName(s.full_name)}
+                            </span>
+                            <span
+                              className={`rounded px-1 py-0.2 text-[9px] font-bold shrink-0 ${
+                                s.employment_type === 'efetivo'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {s.employment_type === 'efetivo' ? 'Efetivo' : 'CC'}
+                            </span>
+                          </div>
+                          <span className="block text-[10px] text-slate-500 truncate">
+                            {s.role_title}
+                          </span>
+                        </div>
+                        {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                          <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
+                            {formatBRL(Number(s.gross_salary))}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <span className="text-slate-500">Folha bruta (11/2026):</span>
+                  <span className="font-extrabold text-[#0F2942]">
+                    {formatBRL(sec.monthlyGross)}/mês
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Cargos em Comissão / Servidores (Agrupados + LGPD) */}
       {tab === 'cargos' && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-3.5 text-xs text-emerald-900 flex items-start gap-2.5">
@@ -693,6 +967,120 @@ export function StructurePage() {
               não-eletivos são exibidos de forma abreviada (<em>Primeiro Nome + Iniciais</em>),
               preservando total transparência sobre cargos, vínculos e diárias pagas no TCE-RS.
             </span>
+          </div>
+
+          {officialCargoSummary.length > 0 && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    Quadro Oficial de Cargos — Pronim-TB (Nov/2026)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Distribuição oficial de{' '}
+                    <strong>
+                      {officialCargoSummary.reduce((a, b) => a + b.count, 0)} servidores/agentes
+                    </strong>{' '}
+                    (17 vereadores, 79 cargos em comissão e 13 efetivos) • Folha bruta:{' '}
+                    <strong>
+                      {formatBRL(officialCargoSummary.reduce((a, b) => a + b.gross, 0))}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {officialCargoSummary.map((item) => (
+                  <div
+                    key={item.role}
+                    className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{item.role}</p>
+                      <p className="text-[10px] text-slate-500">
+                        {item.employment_type === 'vereador'
+                          ? 'Agente Político'
+                          : item.employment_type === 'efetivo'
+                            ? 'Efetivo'
+                            : 'Cargo em Comissão'}{' '}
+                        • {formatBRL(item.gross)}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#0F2942] text-white px-2.5 py-0.5 text-[11px] font-extrabold shrink-0">
+                      {item.count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {outsideCabinetAdvisors.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-950">
+                  Radar de Transparência: {outsideCabinetAdvisors.length} Assessores Parlamentares
+                  alocados fora de gabinetes
+                </h3>
+                <p className="text-[11px] text-amber-900/80 mt-0.5">
+                  Cargos em comissão de <strong>Assessor(a) Parlamentar</strong> lotados em setores
+                  administrativos da Casa (Presidência, Portaria, Licitações, Arquivo, Xerox/Protocolo,
+                  SIC, Escola do Legislativo, etc.) • Custo bruto mensal:{' '}
+                  <strong>
+                    {formatBRL(
+                      outsideCabinetAdvisors.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
+                    )}
+                  </strong>
+                  .
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {outsideCabinetAdvisors.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-xl bg-white/90 border border-amber-200/80 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">
+                        {maskPublicServerName(s.full_name)}
+                      </p>
+                      <p className="text-[10px] text-amber-900 truncate">
+                        {s.department || 'Cargo em Comissão (Pós-Organograma Jul/2026)'}
+                      </p>
+                    </div>
+                    {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                      <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
+                        {formatBRL(Number(s.gross_salary))}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Employment Type Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'TODOS' as const, label: `Todos os servidores (${staff.filter((s) => s.employment_type !== 'vereador').length})` },
+              { id: 'comissionado' as const, label: `Comissionados / CC (${ccStaff.length})` },
+              { id: 'efetivo' as const, label: `Efetivos (${staff.filter((s) => s.employment_type === 'efetivo').length})` },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => {
+                  setEmpFilter(pill.id)
+                  setRoleFilter('TODOS')
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 border ${
+                  empFilter === pill.id
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
           </div>
 
           {/* Role Filter Pills */}
@@ -706,9 +1094,9 @@ export function StructurePage() {
                   : 'bg-white text-slate-600 border-slate-200'
               }`}
             >
-              Todos os cargos ({ccStaff.length})
+              Todos os cargos ({activeNonElectedStaff.length})
             </button>
-            {roleGroups.slice(0, 10).map(([role, count]) => (
+            {roleGroups.slice(0, 12).map(([role, count]) => (
               <button
                 key={role}
                 type="button"
@@ -752,15 +1140,32 @@ export function StructurePage() {
                         {s.role_title}
                       </p>
                     </div>
-                    <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
-                      CC
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                        s.employment_type === 'efetivo'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      {s.employment_type === 'efetivo' ? 'Efetivo' : 'CC'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 truncate">
                     {s.department || 'Cargos em Comissão / Gabinetes'}
                   </p>
-                  {dStats && dStats.net > 0 && (
+                  {s.gross_salary != null && Number(s.gross_salary) > 0 && (
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1 text-slate-500">
+                        <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                        Bruto ({s.salary_reference || '11/2026'}):
+                      </span>
+                      <span className="font-extrabold text-emerald-700">
+                        {formatBRL(Number(s.gross_salary))}
+                      </span>
+                    </div>
+                  )}
+                  {dStats && dStats.net > 0 && (
+                    <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
                       <span className="inline-flex items-center gap-1 text-slate-500">
                         <Plane className="h-3 w-3 text-sky-600" />
                         Diárias ({year === 'TODOS' ? '24–26' : year}):

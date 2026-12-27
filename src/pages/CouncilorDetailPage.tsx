@@ -42,9 +42,13 @@ interface StaffRow {
   full_name: string
   role_title: string
   employment_type: string
+  department: string | null
   appointment_ordinance: string | null
   start_date: string | null
   is_active: boolean
+  gross_salary: number | null
+  salary_reference: string | null
+  assignment_type: 'gabinete' | 'orgao_presidido' | 'indicacao_setor' | 'setor_casa'
 }
 
 export function CouncilorDetailPage() {
@@ -98,7 +102,7 @@ export function CouncilorDetailPage() {
             .eq('councilor_id', c.id),
           supabase
             .from('staff_members')
-            .select('id, full_name, role_title, employment_type, appointment_ordinance, start_date, is_active')
+            .select('id, full_name, role_title, employment_type, department, appointment_ordinance, start_date, is_active, gross_salary, salary_reference, assignment_type')
             .eq('councilor_id', c.id)
             .eq('is_active', true),
           supabase
@@ -591,7 +595,8 @@ export function CouncilorDetailPage() {
                   Nenhum assessor vinculado individualmente a este gabinete ainda.
                 </p>
                 <p>
-                  Consulte os 60 cargos em comissão identificados no TCE-RS em{' '}
+                  Consulte o quadro completo de servidores (79 CCs e 13 efetivos) com salários brutos
+                  em{' '}
                   <Link to="/estrutura" className="text-[#0F2942] font-bold underline">
                     Comissões e Gabinetes
                   </Link>
@@ -599,25 +604,88 @@ export function CouncilorDetailPage() {
                 </p>
               </div>
             ) : (
-              <ul className="space-y-2.5">
-                {staff.map((s) => (
-                  <li key={s.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-bold text-sm text-slate-900">
-                        {maskPublicServerName(s.full_name)}
-                      </p>
-                      <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 uppercase">
-                        {s.employment_type === 'comissionado' ? 'CC' : s.employment_type}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {s.role_title}
-                      {s.appointment_ordinance ? ` • ${s.appointment_ordinance}` : ''}
-                      {s.start_date ? ` • Desde ${formatDateBR(s.start_date)}` : ''}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+              (() => {
+                const directStaff = staff.filter((s) => !s.assignment_type || s.assignment_type === 'gabinete')
+                const externalStaff = staff.filter((s) => s.assignment_type === 'orgao_presidido' || s.assignment_type === 'indicacao_setor')
+                const directSum = directStaff.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
+                const externalSum = externalStaff.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
+                return (
+                  <div className="space-y-4">
+                    {directStaff.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-slate-500">
+                          <span>Gabinete Direto ({directStaff.length})</span>
+                          {directSum > 0 && (
+                            <span className="text-emerald-700">{formatBRL(directSum)}/mês</span>
+                          )}
+                        </div>
+                        <ul className="space-y-2">
+                          {directStaff.map((s) => (
+                            <li key={s.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-bold text-sm text-slate-900">
+                                  {maskPublicServerName(s.full_name)}
+                                </p>
+                                <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 uppercase">
+                                  {s.employment_type === 'comissionado' ? 'CC' : s.employment_type}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                {s.role_title}
+                                {s.appointment_ordinance ? ` • ${s.appointment_ordinance}` : ''}
+                                {s.start_date ? ` • Desde ${formatDateBR(s.start_date)}` : ''}
+                              </p>
+                              {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                                <p className="text-xs font-extrabold text-emerald-700 mt-1">
+                                  Salário bruto ({s.salary_reference || '11/2026'}):{' '}
+                                  {formatBRL(Number(s.gross_salary))}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {externalStaff.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100">
+                        <div className="flex items-center justify-between text-[11px] font-bold uppercase text-indigo-700">
+                          <span>Órgão Presidido / Setores Vinculados ({externalStaff.length})</span>
+                          {externalSum > 0 && (
+                            <span className="text-indigo-700">{formatBRL(externalSum)}/mês</span>
+                          )}
+                        </div>
+                        <ul className="space-y-2">
+                          {externalStaff.map((s) => (
+                            <li key={s.id} className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-bold text-sm text-slate-900">
+                                  {maskPublicServerName(s.full_name)}
+                                </p>
+                                <span className="rounded bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                                  {s.assignment_type === 'orgao_presidido'
+                                    ? 'Órgão Presidido'
+                                    : 'Setor Externo'}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                {s.role_title}
+                                {s.department ? ` • ${s.department}` : ''}
+                              </p>
+                              {s.gross_salary != null && Number(s.gross_salary) > 0 && (
+                                <p className="text-xs font-extrabold text-emerald-700 mt-1">
+                                  Salário bruto ({s.salary_reference || '11/2026'}):{' '}
+                                  {formatBRL(Number(s.gross_salary))}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()
             )}
           </div>
         </div>

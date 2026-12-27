@@ -69,6 +69,9 @@ export interface StaffMember {
   start_date: string | null
   end_date: string | null
   is_active: boolean
+  gross_salary?: number | null
+  salary_reference?: string | null
+  assignment_type?: 'gabinete' | 'orgao_presidido' | 'indicacao_setor' | 'setor_casa'
   source_url: string | null
 }
 

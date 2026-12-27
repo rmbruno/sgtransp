@@ -48,6 +48,8 @@ export function getInitials(name: string): string {
 
 const INSTITUTIONAL_KEYWORDS = [
   'folha de pagamento',
+  'quadro oficial',
+  'agentes politicos',
   'estagiario',
   'servidor',
   'camara',

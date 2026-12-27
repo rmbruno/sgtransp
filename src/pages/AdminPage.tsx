@@ -83,7 +83,12 @@ export function AdminPage() {
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [commissionMembers, setCommissionMembers] = useState<CommissionMemberAdminRow[]>([])
   const [staffList, setStaffList] = useState<StaffMember[]>([])
-  const [linkStaffForm, setLinkStaffForm] = useState({ staff_id: '', councilor_id: '', ordinance: '' })
+  const [linkStaffForm, setLinkStaffForm] = useState<{
+    staff_id: string
+    councilor_id: string
+    assignment_type: 'gabinete' | 'orgao_presidido' | 'indicacao_setor' | 'setor_casa'
+    ordinance: string
+  }>({ staff_id: '', councilor_id: '', assignment_type: 'indicacao_setor', ordinance: '' })
   const [aliases, setAliases] = useState<PersonAlias[]>([])
   const [legislatureId, setLegislatureId] = useState<string>('')
   const [logs, setLogs] = useState<SyncLog[]>([])
@@ -648,21 +653,31 @@ export function AdminPage() {
   async function handleLinkExistingStaff(e: FormEvent) {
     e.preventDefault()
     setFeedback(null)
-    if (!linkStaffForm.staff_id || !linkStaffForm.councilor_id) return
+    if (!linkStaffForm.staff_id) return
+    const isUnlink = linkStaffForm.assignment_type === 'setor_casa' || !linkStaffForm.councilor_id
     const c = councilors.find((x) => x.id === linkStaffForm.councilor_id)
+    const updatePayload: Record<string, unknown> = {
+      councilor_id: isUnlink ? null : linkStaffForm.councilor_id,
+      assignment_type: isUnlink ? 'setor_casa' : linkStaffForm.assignment_type,
+      appointment_ordinance: linkStaffForm.ordinance.trim() || undefined,
+    }
+    if (!isUnlink && linkStaffForm.assignment_type === 'gabinete' && c) {
+      updatePayload.department = `Gabinete ${c.parliamentary_name}`
+    }
     const { error } = await supabase
       .from('staff_members')
-      .update({
-        councilor_id: linkStaffForm.councilor_id,
-        department: c ? `Gabinete ${c.parliamentary_name}` : undefined,
-        appointment_ordinance: linkStaffForm.ordinance.trim() || undefined,
-      })
+      .update(updatePayload)
       .eq('id', linkStaffForm.staff_id)
     if (error) {
       setFeedback({ type: 'err', msg: error.message })
     } else {
-      setFeedback({ type: 'ok', msg: 'Assessor do TCE-RS vinculado ao gabinete com sucesso!' })
-      setLinkStaffForm({ staff_id: '', councilor_id: '', ordinance: '' })
+      setFeedback({
+        type: 'ok',
+        msg: isUnlink
+          ? 'Servidor desvinculado de vereador (mantido na Estrutura da Casa).'
+          : 'Vínculo do servidor atualizado com sucesso!',
+      })
+      setLinkStaffForm({ staff_id: '', councilor_id: '', assignment_type: 'indicacao_setor', ordinance: '' })
       await loadAdminData()
     }
   }
@@ -1547,12 +1562,13 @@ export function AdminPage() {
           <div className="space-y-6">
             <form onSubmit={handleLinkExistingStaff} className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 space-y-3">
               <h2 className="text-base font-bold text-slate-900">
-                Vincular CC do TCE-RS a um Gabinete (1 clique)
+                Vincular / Classificar Servidor a Vereador (1 clique)
               </h2>
               <p className="text-xs text-slate-600">
-                Selecione um dos <strong>{staffList.filter((s) => !s.councilor_id).length}</strong>{' '}
-                cargos em comissão já descobertos do TCE-RS e vincule ao gabinete correspondente (na
-                área pública o nome aparece abreviado pela LGPD).
+                <strong>{staffList.filter((s) => s.councilor_id).length}</strong> de{' '}
+                <strong>{staffList.length}</strong> servidores ativos estão vinculados a um vereador
+                (gabinete direto, órgão presidido ou setor externo). Na área pública os nomes seguem
+                abreviados pela LGPD.
               </p>
               <select
                 required
@@ -1560,40 +1576,63 @@ export function AdminPage() {
                 onChange={(e) => setLinkStaffForm((p) => ({ ...p, staff_id: e.target.value }))}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Selecione o servidor/CC descoberto...</option>
-                {staffList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.full_name} — {s.role_title} {s.councilor_id ? '(Já vinculado)' : ''}
-                  </option>
-                ))}
+                <option value="">Selecione o servidor ativo...</option>
+                {staffList
+                  .filter((s) => s.employment_type === 'comissionado')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name} — {s.role_title} ({s.department || 'Sem setor'})
+                      {s.councilor_id ? ' [Vinculado]' : ''}
+                    </option>
+                  ))}
               </select>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
-                  required
-                  value={linkStaffForm.councilor_id}
-                  onChange={(e) => setLinkStaffForm((p) => ({ ...p, councilor_id: e.target.value }))}
+                  value={linkStaffForm.assignment_type}
+                  onChange={(e) =>
+                    setLinkStaffForm((p) => ({
+                      ...p,
+                      assignment_type: e.target.value as
+                        | 'gabinete'
+                        | 'orgao_presidido'
+                        | 'indicacao_setor'
+                        | 'setor_casa',
+                    }))
+                  }
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                 >
-                  <option value="">Gabinete do Vereador...</option>
+                  <option value="indicacao_setor">Lotado em Setor Externo (mantém setor atual)</option>
+                  <option value="gabinete">Gabinete Direto do Vereador</option>
+                  <option value="orgao_presidido">Órgão Presidido (Presidência / Procuradoria)</option>
+                  <option value="setor_casa">Desvincular (Apenas Estrutura da Casa)</option>
+                </select>
+                <select
+                  required={linkStaffForm.assignment_type !== 'setor_casa'}
+                  disabled={linkStaffForm.assignment_type === 'setor_casa'}
+                  value={linkStaffForm.councilor_id}
+                  onChange={(e) => setLinkStaffForm((p) => ({ ...p, councilor_id: e.target.value }))}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                >
+                  <option value="">Vereador vinculado...</option>
                   {councilors.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.parliamentary_name} ({c.party})
                     </option>
                   ))}
                 </select>
-                <input
-                  type="text"
-                  value={linkStaffForm.ordinance}
-                  onChange={(e) => setLinkStaffForm((p) => ({ ...p, ordinance: e.target.value }))}
-                  placeholder="Portaria (opcional)"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
               </div>
+              <input
+                type="text"
+                value={linkStaffForm.ordinance}
+                onChange={(e) => setLinkStaffForm((p) => ({ ...p, ordinance: e.target.value }))}
+                placeholder="Portaria / Observação (opcional)"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+              />
               <button
                 type="submit"
                 className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                Vincular ao Gabinete
+                Salvar Vínculo
               </button>
             </form>
 
