@@ -62,6 +62,8 @@ export function AdminPage() {
   const [savingSession, setSavingSession] = useState(false)
   const [minutesText, setMinutesText] = useState('')
   const [parsingMinutes, setParsingMinutes] = useState(false)
+  const [organogramaText, setOrganogramaText] = useState('')
+  const [parsingOrganograma, setParsingOrganograma] = useState(false)
   const [syncingCamara, setSyncingCamara] = useState(false)
 
   // NVIDIA AI analyzer state
@@ -588,6 +590,59 @@ export function AdminPage() {
   async function handleRemoveCommissionMember(id: string) {
     await supabase.from('commission_members').delete().eq('id', id)
     await loadAdminData()
+  }
+
+  async function handleOrganogramaPdfUpload(file: File | undefined) {
+    if (!file) return
+    setParsingOrganograma(true)
+    setFeedback(null)
+    try {
+      const extracted = await extractTextFromPdf(file)
+      if (!extracted || extracted.length < 40) {
+        throw new Error('Não foi possível extrair texto deste PDF do Organograma.')
+      }
+      setOrganogramaText(extracted)
+      await runOrganogramaAiParser(extracted)
+    } catch (err) {
+      setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Erro ao ler PDF.' })
+      setParsingOrganograma(false)
+    }
+  }
+
+  async function runOrganogramaAiParser(textOverride?: string) {
+    const payloadText = (textOverride ?? organogramaText).trim()
+    if (!session?.access_token || payloadText.length < 40) {
+      setFeedback({ type: 'err', msg: 'Envie o PDF ou cole o texto do Organograma 2026 (mínimo 40 caracteres).' })
+      return
+    }
+    setParsingOrganograma(true)
+    setFeedback(null)
+    try {
+      const fnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/parse-organograma`
+      const resp = await fetch(fnUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        },
+        body: JSON.stringify({ text: payloadText, save: true }),
+      })
+      const json = await resp.json().catch(() => null)
+      if (!resp.ok || !json?.ok) {
+        throw new Error(json?.error || `Erro HTTP ${resp.status} ao ler organograma.`)
+      }
+      setFeedback({
+        type: 'ok',
+        msg: `Organograma processado pela IA NVIDIA! ${json.extracted} servidores lidos (${json.inserted} novos + ${json.updated} vinculados/atualizados nos gabinetes).`,
+      })
+      setOrganogramaText('')
+      await loadAdminData()
+    } catch (err) {
+      setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Erro ao processar organograma.' })
+    } finally {
+      setParsingOrganograma(false)
+    }
   }
 
   async function handleLinkExistingStaff(e: FormEvent) {
@@ -1357,7 +1412,58 @@ export function AdminPage() {
       )}
 
       {tab === 'estrutura' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          {/* 1-Click AI Organograma 2026 Importer */}
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  População Automática de Gabinetes (IA NVIDIA)
+                </span>
+                <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+                  Importar Organograma Descritivo 2026 / Quadro de Pessoal (PDF ou Texto)
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Baixe o PDF do <strong>Organograma Descritivo 2026</strong> em{' '}
+                  <code>camarasg.rs.gov.br</code> (ou copie a tabela de lotação do Pronim-TB) e
+                  envie aqui: a IA vincula automaticamente todos os assessores aos 15 gabinetes!
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#163a5c] cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                {parsingOrganograma ? 'Lendo Organograma com IA...' : 'Enviar PDF do Organograma'}
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  disabled={parsingOrganograma}
+                  onChange={(e) => {
+                    handleOrganogramaPdfUpload(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <textarea
+              rows={3}
+              value={organogramaText}
+              onChange={(e) => setOrganogramaText(e.target.value)}
+              placeholder="Ou cole aqui o texto do Organograma / Quadro de Pessoal por Gabinete..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={parsingOrganograma || organogramaText.trim().length < 40}
+              onClick={() => runOrganogramaAiParser()}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <Sparkles className={`h-3.5 w-3.5 ${parsingOrganograma ? 'animate-spin' : ''}`} />
+              {parsingOrganograma ? 'Vinculando gabinetes com IA...' : 'Processar Texto do Organograma com IA'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Commission Members */}
           <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900">Vincular Vereador a Comissão</h2>
@@ -1589,6 +1695,7 @@ export function AdminPage() {
                 </div>
               )}
             </form>
+          </div>
           </div>
         </div>
       )}
