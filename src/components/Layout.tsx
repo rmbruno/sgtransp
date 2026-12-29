@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Scale,
   MoreHorizontal,
+  Coins,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import logoImg from '../assets/logo.png'
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { to: '/compras', label: 'Compras', icon: ShoppingCart },
   { to: '/folha', label: 'Folha', icon: Banknote },
   { to: '/estrutura', label: 'Comissões', icon: Building2 },
+  { to: '/quanto-custa', label: 'Quanto Custa', icon: Coins },
   { to: '/comparar', label: 'Comparar', icon: Scale },
 ]
 
@@ -43,6 +45,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { isAdmin } = useAuth()
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
+  const isCostRoute = location.pathname === '/quanto-custa'
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50/70 text-slate-900">
@@ -172,6 +175,36 @@ export function Layout({ children }: { children: ReactNode }) {
                 {isAdmin ? 'Painel Admin' : 'Área Adm'}
               </NavLink>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Highlighted Civic Cost Banner (especially prominent on mobile) */}
+      {!isAdminRoute && !isCostRoute && (
+        <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-[#0F2942] text-white">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 sm:py-2.5 flex items-center justify-between gap-2.5">
+            <Link
+              to="/quanto-custa"
+              className="flex items-center gap-2 min-w-0 flex-1 group"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/15 text-emerald-100">
+                <Coins className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 leading-tight">
+                <span className="block text-xs sm:text-sm font-extrabold tracking-tight truncate">
+                  Quanto custa a Câmara para cada cidadão?
+                </span>
+                <span className="hidden sm:block text-[11px] text-emerald-100/90">
+                  Veja o gasto real por morador, por dia e para onde vai cada R$ 100
+                </span>
+              </div>
+            </Link>
+            <Link
+              to="/quanto-custa"
+              className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] sm:text-xs font-extrabold text-[#0F2942] shadow-sm hover:bg-emerald-50 active:scale-95 transition-all"
+            >
+              Ver placar →
+            </Link>
           </div>
         </div>
       )}

@@ -11,13 +11,18 @@ import {
   ExternalLink,
   Shield,
   ChevronRight,
+  Sparkles,
+  Wallet,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import type { CouncilorStats } from '../types/database'
-import { formatBRL, formatNumber, getInitials } from '../lib/format'
+import type { CouncilorStats, Proposition } from '../types/database'
+import { formatBRL, formatNumber, getInitials, RELEVANCE_LEVEL_META } from '../lib/format'
+
+const SG_POPULATION_IBGE = 58487
 
 export function LandingPage() {
   const [councilors, setCouncilors] = useState<CouncilorStats[]>([])
+  const [featuredProps, setFeaturedProps] = useState<Proposition[]>([])
   const [totals, setTotals] = useState({
     councilors: 0,
     diariasCount: 0,
@@ -25,34 +30,58 @@ export function LandingPage() {
     diariasReturned: 0,
     purchasesCount: 0,
     commissions: 0,
+    normativeCount: 0,
+    spent2026: 0,
   })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function load() {
-      const [cRes, dRes, purRes, cmRes] = await Promise.all([
+      const [cRes, dRes, purRes, cmRes, pay26Res, normCountRes, aiPropsRes] = await Promise.all([
         supabase.from('v_councilor_stats').select('*').order('parliamentary_name'),
-        supabase.from('diarias').select('amount_paid, amount_returned'),
-        supabase.from('purchases').select('id', { count: 'exact', head: true }),
+        supabase.from('diarias').select('year, amount_paid, amount_returned, amount_net'),
+        supabase.from('purchases').select('year, amount_paid, amount_committed'),
         supabase.from('commissions').select('id').eq('is_active', true),
+        supabase.from('payroll_records').select('gross_salary').eq('year', 2026).limit(1000),
+        supabase.from('propositions').select('id', { count: 'exact', head: true }).eq('category', 'normativa'),
+        supabase
+          .from('propositions')
+          .select('*')
+          .eq('category', 'normativa')
+          .order('ai_analyzed_at', { ascending: false, nullsFirst: false })
+          .order('presentation_date', { ascending: false })
+          .limit(3),
       ])
 
       const cList = (cRes.data as CouncilorStats[]) || []
       const dList = dRes.data || []
+      const purList = purRes.data || []
+      const pay26 = (pay26Res.data || []).reduce((a, p) => a + Number(p.gross_salary || 0), 0)
+      const pur26 = purList
+        .filter((p) => Number(p.year) === 2026)
+        .reduce((a, p) => a + Number(p.amount_paid || p.amount_committed || 0), 0)
+      const d26 = dList
+        .filter((d) => Number(d.year) === 2026)
+        .reduce((a, d) => a + Number(d.amount_net || 0), 0)
 
       setCouncilors(cList)
+      setFeaturedProps((aiPropsRes.data as Proposition[]) || [])
       setTotals({
-        councilors: cList.length,
+        councilors: cList.filter((c) => c.status === 'em_exercicio').length || cList.length,
         diariasCount: dList.length,
         diariasPaid: dList.reduce((acc, d) => acc + Number(d.amount_paid || 0), 0),
         diariasReturned: dList.reduce((acc, d) => acc + Number(d.amount_returned || 0), 0),
-        purchasesCount: purRes.count || 0,
+        purchasesCount: purList.length,
         commissions: (cmRes.data || []).length,
+        normativeCount: normCountRes.count || 0,
+        spent2026: pay26 + pur26 + d26,
       })
       setLoading(false)
     }
     load()
   }, [])
+
+  const costPerCapita2026 = totals.spent2026 > 0 ? totals.spent2026 / SG_POPULATION_IBGE : 0
 
   const boardMembers = councilors.filter((c) => Boolean(c.board_role))
 
@@ -77,18 +106,19 @@ export function LandingPage() {
             </p>
             <div className="mt-6 flex flex-col sm:flex-row gap-2.5 sm:gap-3">
               <Link
-                to="/diarias"
+                to="/proposicoes"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 active:scale-[0.99] transition-all"
               >
-                <Plane className="h-4 w-4" />
-                Explorar Diárias ({loading ? '...' : formatNumber(totals.diariasCount)})
+                <Sparkles className="h-4 w-4" />
+                Projetos de Lei com IA ({loading ? '...' : formatNumber(totals.normativeCount)})
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                to="/painel"
+                to="/diarias"
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/15 active:scale-[0.99] transition-all"
               >
-                Painel Geral
+                <Plane className="h-4 w-4" />
+                Diárias ({loading ? '...' : formatNumber(totals.diariasCount)})
               </Link>
             </div>
           </div>
@@ -120,16 +150,84 @@ export function LandingPage() {
                 {totals.commissions} comissões ativas
               </p>
             </div>
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 sm:p-5">
-              <p className="text-[11px] sm:text-xs font-medium text-slate-300">Compras / Empenhos</p>
-              <p className="mt-1 text-base sm:text-2xl font-extrabold">
-                {loading ? '—' : formatNumber(totals.purchasesCount)}
+            <Link
+              to="/quanto-custa"
+              className="rounded-2xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 transition-colors p-3.5 sm:p-5 block ring-1 ring-emerald-400/20"
+            >
+              <p className="text-[11px] sm:text-xs font-bold text-emerald-200">
+                Custo 2026 / Morador →
               </p>
-              <p className="mt-0.5 text-[10px] sm:text-xs text-slate-400">Fonte oficial TCE-RS</p>
-            </div>
+              <p className="mt-1 text-base sm:text-2xl font-extrabold text-emerald-300 truncate">
+                {loading ? '—' : formatBRL(costPerCapita2026)}
+              </p>
+              <p className="mt-0.5 text-[10px] sm:text-xs text-emerald-100/80">
+                Toque p/ abrir placar ({loading ? '—' : formatBRL(totals.spent2026)})
+              </p>
+            </Link>
           </div>
         </div>
       </section>
+
+      {/* Câmara em 60 Segundos: Projetos de Lei Traduzidos pela IA */}
+      {featuredProps.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10">
+          <div className="flex items-end justify-between gap-4 mb-4">
+            <div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                <Sparkles className="h-3.5 w-3.5" />
+                Câmara em 60 Segundos
+              </span>
+              <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-0.5">
+                Projetos de Lei em Destaque
+              </h2>
+            </div>
+            <Link
+              to="/proposicoes"
+              className="text-xs font-bold text-[#0F2942] hover:underline shrink-0"
+            >
+              Ver todos ({formatNumber(totals.normativeCount)}) →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {featuredProps.map((p) => {
+              const rel = p.relevance_level ? RELEVANCE_LEVEL_META[p.relevance_level] : null
+              return (
+                <Link
+                  key={p.id}
+                  to={`/proposicoes/${p.id}`}
+                  className="rounded-2xl border border-slate-200/80 bg-white p-4 hover:border-[#0F2942]/40 hover:shadow-sm transition-all flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-extrabold text-[#0F2942]">
+                        {p.proposition_type} {p.number}/{p.year}
+                      </span>
+                      {rel && (
+                        <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${rel.color}`}>
+                          {rel.label}
+                        </span>
+                      )}
+                      {p.ai_pocket_impact && p.ai_pocket_impact !== 'nao' && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                          <Wallet className="h-2.5 w-2.5" />
+                          Bolso
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed line-clamp-3">
+                      {p.ai_plain_summary || p.summary}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-500 truncate">{p.author_name}</span>
+                    <span className="font-bold text-emerald-700 shrink-0">Ver Raio-X →</span>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Minimalist Quick Access List/Grid */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12">

@@ -72,6 +72,8 @@ interface ComputedCouncilor {
   genericAbsencesPct: number
   estimatedCabinetCost: number
   costPerBill: number | null
+  realTeamCount: number
+  realTeamMonthlyGross: number
   scores: {
     leis: number
     fiscalizacao: number
@@ -90,6 +92,7 @@ export function ComparePage() {
   const [diariasData, setDiariasData] = useState<DiariaLite[]>([])
   const [attData, setAttData] = useState<AttLite[]>([])
   const [payrollData, setPayrollData] = useState<PayrollLite[]>([])
+  const [staffData, setStaffData] = useState<{ councilor_id: string | null; gross_salary: number | null }[]>([])
   const [year, setYear] = useState<'2026' | '2025' | '2024' | 'TODOS'>('2026')
   const [selectedIds, setSelectedIds] = useState<string[]>(['', '', ''])
   const [showMethod, setShowMethod] = useState(false)
@@ -116,13 +119,19 @@ export function ComparePage() {
         .select('year, employment_type, gross_salary')
         .in('employment_type', ['vereador', 'comissionado'])
         .limit(2000),
-    ]).then(([cRes, pRes, dRes, aRes, payRes]) => {
+      supabase
+        .from('staff_members')
+        .select('councilor_id, gross_salary')
+        .eq('is_active', true)
+        .not('councilor_id', 'is', null),
+    ]).then(([cRes, pRes, dRes, aRes, payRes, stRes]) => {
       const cList = (cRes.data as Councilor[]) || []
       setCouncilors(cList)
       setPropsData((pRes.data as PropLite[]) || [])
       setDiariasData((dRes.data as DiariaLite[]) || [])
       setAttData((aRes.data as AttLite[]) || [])
       setPayrollData((payRes.data as PayrollLite[]) || [])
+      setStaffData((stRes.data as { councilor_id: string | null; gross_salary: number | null }[]) || [])
 
       const active = cList.filter((c) => c.status === 'em_exercicio')
       const base = active.length >= 2 ? active : cList
@@ -174,6 +183,9 @@ export function ComparePage() {
 
       const estimatedCabinetCost = seatFixedCost + diariasNet
       const costPerBill = normative > 0 ? estimatedCabinetCost / normative : null
+      const cStaff = staffData.filter((s) => s.councilor_id === c.id)
+      const realTeamCount = cStaff.length
+      const realTeamMonthlyGross = cStaff.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
 
       return {
         councilor: c,
@@ -192,6 +204,8 @@ export function ComparePage() {
         genericAbsencesPct,
         estimatedCabinetCost,
         costPerBill,
+        realTeamCount,
+        realTeamMonthlyGross,
       }
     })
 
@@ -232,7 +246,7 @@ export function ComparePage() {
     }
 
     return { computedList: computed, chamberAvg: avg }
-  }, [councilors, propsData, diariasData, attData, payrollData, year])
+  }, [councilors, propsData, diariasData, attData, payrollData, staffData, year])
 
   const selected = useMemo(() => {
     return selectedIds
@@ -333,6 +347,16 @@ export function ComparePage() {
       direction: 'higher',
       getValue: (c) => c.realWorkPct,
       render: (c) => `${c.realWorkPct}%`,
+    },
+    {
+      label: 'Folha Mensal Real da Equipe (Nov/2026)',
+      avg: '—',
+      direction: 'lower',
+      getValue: (c) => c.realTeamMonthlyGross,
+      render: (c) =>
+        c.realTeamCount > 0
+          ? `${formatBRL(c.realTeamMonthlyGross)}/mês (${c.realTeamCount} CCs)`
+          : 'Sem equipe vinculada',
     },
     {
       label: 'Custo Est. por Projeto de Lei',

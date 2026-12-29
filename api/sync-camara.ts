@@ -115,6 +115,25 @@ export default async function handler(req: any, res: any) {
     const tipos = await fetchJsonWeb(baseUrl, token, 'proposicoes_tipos')
     const tipoMap = new Map(tipos.map((t: any) => [String(t.contract), String(t.titulo)]))
 
+    // Fetch official São Gabriel neighborhoods from jsonweb for automatic locality tagging
+    const bairrosRaw = await fetchJsonWeb(baseUrl, token, 'bairros').catch(() => [])
+    const bairroMatchers = bairrosRaw
+      .map((b: any) => String(b.nome || b.titulo || b.bairro || '').trim())
+      .filter((name: string) => name.length >= 4)
+      .sort((a: string, b: string) => b.length - a.length)
+      .map((name: string) => ({ name, norm: normalize(name) }))
+
+    const detectNeighborhood = (text: string): string | null => {
+      const n = normalize(text)
+      for (const b of bairroMatchers) {
+        if (b.norm.length >= 4 && n.includes(b.norm)) return b.name
+      }
+      if (/\b(zona rural|estrada rural|estradas rurais|interior do municipio)\b/.test(n)) {
+        return 'Zona Rural / Interior'
+      }
+      return null
+    }
+
     const rowsToUpsert: Record<string, unknown>[] = []
     const absenceRows: Record<string, unknown>[] = []
     const seenIds = new Set<string>()
@@ -167,6 +186,7 @@ export default async function handler(req: any, res: any) {
               year,
               presentation_date: dtIso,
               summary,
+              neighborhood: detectNeighborhood(summary),
               status: 'em_tramitacao',
               is_enacted: false,
               source_url: item.link ? String(item.link) : 'https://www.camarasg.rs.gov.br/',
@@ -222,10 +242,79 @@ export default async function handler(req: any, res: any) {
       if (error) throw error
     }
 
+    // Cross-reference enacted laws from jsonweb (call=legislacoes_tipos + legislacoes)
+    let lawsMatched = 0
+    try {
+      const legTipos = await fetchJsonWeb(baseUrl, token, 'legislacoes_tipos').catch(() => [])
+      const targetLegContracts = legTipos
+        .map((t: any) => ({ contract: String(t.contract || ''), titulo: String(t.titulo || '') }))
+        .filter((t: any) => /lei|emenda|resoluc|decreto/i.test(t.contract || t.titulo))
+        .slice(0, 6)
+
+      const enactedItems: { num: string; year: number; date: string | null; normEmenta: string; link: string; isPromulgated: boolean }[] = []
+      for (const lt of targetLegContracts) {
+        const items = await fetchJsonWeb(
+          baseUrl,
+          token,
+          'legislacoes',
+          `&tipo=${encodeURIComponent(lt.contract)}&pagina=1`
+        ).catch(() => [])
+        for (const it of items) {
+          const { number: lNum, year: lYear } = parseNumberAndYear(it.titulo, it.data)
+          if (lYear < 2024) continue
+          const ementa = normalize(it.ementa || it.titulo || '')
+          if (ementa.length < 25) continue
+          enactedItems.push({
+            num: `${lt.titulo || 'Lei'} nº ${lNum}/${lYear}`,
+            year: lYear,
+            date: it.data ? String(it.data).slice(0, 10) : null,
+            normEmenta: ementa,
+            link: it.link ? String(it.link) : 'https://www.camarasg.rs.gov.br/',
+            isPromulgated: /emenda|resoluc|decreto/i.test(lt.contract || lt.titulo),
+          })
+        }
+      }
+
+      if (enactedItems.length > 0) {
+        const { data: normProps } = await adminClient
+          .from('propositions')
+          .select('id, year, summary, status')
+          .eq('category', 'normativa')
+          .gte('year', 2024)
+          .limit(600)
+
+        for (const p of normProps || []) {
+          const pNorm = normalize(p.summary)
+          if (pNorm.length < 25) continue
+          const pKey = pNorm.slice(0, 75)
+          const hit = enactedItems.find(
+            (e) =>
+              Math.abs(e.year - Number(p.year)) <= 1 &&
+              (e.normEmenta.includes(pKey) || pNorm.includes(e.normEmenta.slice(0, 75)))
+          )
+          if (hit) {
+            const { error: lawUpdErr } = await adminClient
+              .from('propositions')
+              .update({
+                status: hit.isPromulgated ? 'promulgado' : 'sancionado',
+                is_enacted: true,
+                enacted_law_number: hit.num,
+                enacted_law_date: hit.date,
+                enacted_law_url: hit.link,
+              })
+              .eq('id', p.id)
+            if (!lawUpdErr) lawsMatched++
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: keep propositions synced even if legislacoes endpoint varies
+    }
+
     await adminClient.from('sync_logs').insert({
       source_name: 'camara_jsonweb_proposicoes',
       status: 'success',
-      records_processed: rowsToUpsert.length + uniqueAbsences.length,
+      records_processed: rowsToUpsert.length + uniqueAbsences.length + lawsMatched,
       records_inserted: rowsToUpsert.length + uniqueAbsences.length,
       triggered_by: userData.user.id,
       finished_at: new Date().toISOString(),
@@ -235,6 +324,7 @@ export default async function handler(req: any, res: any) {
       ok: true,
       propositions_synced: rowsToUpsert.length,
       absences_synced: uniqueAbsences.length,
+      laws_matched: lawsMatched,
       types_checked: PRIORITY_TYPES.length,
     })
   } catch (err) {

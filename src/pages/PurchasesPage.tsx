@@ -17,6 +17,7 @@ import {
   ExternalLink,
   FileCheck2,
   SlidersHorizontal,
+  AlertTriangle,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Purchase } from '../types/database'
@@ -85,11 +86,33 @@ export function PurchasesPage() {
     const committed = filtered.reduce((acc, p) => acc + Number(p.amount_committed || 0), 0)
     const paid = filtered.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0)
     const suppliers = new Set(filtered.map((p) => p.supplier_name.toLowerCase())).size
-    const dispensaCount = filtered.filter(
+    const dispensaItems = filtered.filter(
       (p) => p.modality === 'dispensa' || p.modality === 'inexigibilidade'
-    ).length
-    return { committed, paid, suppliers, dispensaCount }
+    )
+    const dispensaCount = dispensaItems.length
+    const dispensaTotal = dispensaItems.reduce((acc, p) => acc + Number(p.amount_committed || 0), 0)
+    const dispensaPct = committed > 0 ? Math.round((dispensaTotal / committed) * 100) : 0
+    return { committed, paid, suppliers, dispensaCount, dispensaTotal, dispensaPct }
   }, [filtered])
+
+  const concentrationAlerts = useMemo(() => {
+    const bySup = new Map<string, { name: string; total: number; count: number; dispensaCount: number }>()
+    for (const p of filtered) {
+      const cur = bySup.get(p.supplier_name) || { name: p.supplier_name, total: 0, count: 0, dispensaCount: 0 }
+      cur.total += Number(p.amount_committed || 0)
+      cur.count++
+      if (p.modality === 'dispensa' || p.modality === 'inexigibilidade') cur.dispensaCount++
+      bySup.set(p.supplier_name, cur)
+    }
+    return Array.from(bySup.values())
+      .filter(
+        (s) =>
+          s.dispensaCount >= 3 ||
+          (kpis.committed > 0 && s.total / kpis.committed >= 0.15)
+      )
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 3)
+  }, [filtered, kpis.committed])
 
   const topSuppliers = useMemo(() => {
     const map = new Map<string, { name: string; empenhado: number; pago: number }>()
@@ -126,7 +149,7 @@ export function PurchasesPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'sg_transparencia_compras.csv'
+    a.download = 'sg_transparente_compras.csv'
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -207,11 +230,50 @@ export function PurchasesPage() {
         <StatCard
           title="Dispensas"
           value={loading ? '—' : formatNumber(kpis.dispensaCount)}
-          subtitle="Contratações diretas"
+          subtitle={loading ? 'Contratações diretas' : `${kpis.dispensaPct}% do valor empenhado`}
           icon={<FileCheck2 className="h-4 w-4 sm:h-5 sm:w-5" />}
           accent="amber"
         />
       </div>
+
+      {/* Automated Transparency Radar for Purchases */}
+      {!loading && (kpis.dispensaPct >= 20 || concentrationAlerts.length > 0) && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 mb-5 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950 space-y-1">
+              <p className="font-extrabold">
+                Radar Automático de Compras ({year === 'TODOS' ? '2024–2026' : year})
+              </p>
+              <p className="text-amber-900/90">
+                <strong>{kpis.dispensaPct}%</strong> do valor empenhado ({formatBRL(kpis.dispensaTotal)})
+                foi contratado via <strong>Dispensa ou Inexigibilidade</strong> (sem licitação).
+              </p>
+            </div>
+          </div>
+          {concentrationAlerts.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              {concentrationAlerts.map((a) => {
+                const share = kpis.committed > 0 ? Math.round((a.total / kpis.committed) * 100) : 0
+                return (
+                  <button
+                    key={a.name}
+                    type="button"
+                    onClick={() => setSearch(a.name)}
+                    className="text-left rounded-xl bg-white/90 border border-amber-200/80 px-3 py-2 hover:border-amber-400 transition-colors text-xs"
+                  >
+                    <p className="font-bold text-slate-900 truncate">{a.name}</p>
+                    <p className="text-[11px] text-amber-900 mt-0.5">
+                      <strong>{formatBRL(a.total)}</strong> ({share}% do total • {a.count}x
+                      {a.dispensaCount >= 3 ? ` • ${a.dispensaCount} dispensas` : ''})
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Search + Collapsible Mobile Filters */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-4 mb-5 space-y-3">

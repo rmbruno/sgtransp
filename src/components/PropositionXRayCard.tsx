@@ -10,6 +10,11 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
+  Share2,
+  Check,
+  Wallet,
+  Scale,
+  ArrowUpRight,
 } from 'lucide-react'
 import type { Proposition, PropositionVote } from '../types/database'
 import {
@@ -26,6 +31,24 @@ interface PropositionXRayCardProps {
   councilorLink?: { parliamentary_name: string; slug: string } | null
   votes: PropositionVote[]
   onVoted?: (newVote: PropositionVote) => void
+  defaultExpanded?: boolean
+  hideDetailLink?: boolean
+}
+
+const POCKET_META: Record<string, { label: string; color: string }> = {
+  sim_imposto: { label: 'Afeta Imposto / Taxa', color: 'bg-rose-50 text-rose-800 border-rose-200' },
+  sim_gasto: { label: 'Cria Gasto Público', color: 'bg-amber-50 text-amber-900 border-amber-200' },
+  indireto: { label: 'Serviço Público', color: 'bg-sky-50 text-sky-800 border-sky-200' },
+  nao: { label: 'Sem Impacto no Bolso', color: 'bg-slate-50 text-slate-600 border-slate-200' },
+}
+
+const RISK_FLAG_LABELS: Record<string, string> = {
+  vicio_iniciativa: 'Risco de Vício de Iniciativa',
+  sem_fonte_custeio: 'Sem Fonte de Custeio (LRF)',
+  lei_cosmetica: 'Lei Cosmética / Simbólica',
+  texto_vago: 'Texto Vago / Sem Prazo',
+  impacto_orcamentario: 'Impacto Orçamentário',
+  duplicidade: 'Possível Sobreposição',
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -39,10 +62,13 @@ export function PropositionXRayCard({
   councilorLink,
   votes,
   onVoted,
+  defaultExpanded = false,
+  hideDetailLink = false,
 }: PropositionXRayCardProps) {
-  const [showXray, setShowXray] = useState(false)
+  const [showXray, setShowXray] = useState(defaultExpanded)
   const [voting, setVoting] = useState(false)
   const [voteErr, setVoteErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const voterHash = getOrCreateVoterHash()
   const myVote = votes.find((v) => v.voter_hash === voterHash)?.vote || null
@@ -54,8 +80,32 @@ export function PropositionXRayCard({
   const cat = PROPOSITION_CATEGORY_LABELS[p.category]
   const st = PROPOSITION_STATUS_LABELS[p.status]
   const rel = p.relevance_level ? RELEVANCE_LEVEL_META[p.relevance_level] : null
+  const pocket = p.ai_pocket_impact ? POCKET_META[p.ai_pocket_impact] : null
+  const riskFlags = Array.isArray(p.ai_risk_flags) ? p.ai_risk_flags : []
   const flaws = Array.isArray(p.ai_flaws) ? p.ai_flaws : []
   const hasAi = Boolean(p.ai_analyzed_at || p.ai_plain_summary || flaws.length > 0)
+
+  async function handleShareWhatsApp() {
+    const shareUrl = `${window.location.origin}/proposicoes/${p.id}`
+    const lines = [
+      `📜 *SG Transparente — ${p.proposition_type} nº ${p.number}/${p.year}*`,
+      `Autor: ${councilorLink?.parliamentary_name || p.author_name}`,
+      rel ? `Relevância IA: ${rel.label}` : '',
+      p.ai_pocket_label ? `💰 Bolso: ${p.ai_pocket_label}` : '',
+      '',
+      p.ai_plain_summary
+        ? `🔎 *Em português simples:* ${p.ai_plain_summary}`
+        : `📄 *Ementa:* ${p.summary}`,
+      riskFlags.length > 0
+        ? `⚠️ *Pontos de atenção:* ${riskFlags.map((r) => RISK_FLAG_LABELS[r] || r).join(', ')}`
+        : '',
+      '',
+      `Veja o Raio-X completo e opine: ${shareUrl}`,
+    ].filter(Boolean)
+    await navigator.clipboard.writeText(lines.join('\n'))
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2500)
+  }
 
   async function castVote(choice: 'apoio' | 'ressalvas' | 'nao_apoio') {
     if (myVote || voting) return
@@ -95,9 +145,23 @@ export function PropositionXRayCard({
               {rel.label}
             </span>
           )}
-          {p.theme && (
+          {p.enacted_law_number && (
+            <span className="rounded-md bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white">
+              Virou Lei: {p.enacted_law_number}
+            </span>
+          )}
+          {pocket && p.ai_pocket_impact !== 'nao' && (
+            <span
+              title={p.ai_pocket_label || pocket.label}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${pocket.color}`}
+            >
+              <Wallet className="h-2.5 w-2.5" />
+              {p.ai_pocket_label || pocket.label}
+            </span>
+          )}
+          {(p.ai_theme || p.theme) && (
             <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-              {p.theme}
+              {p.ai_theme || p.theme}
             </span>
           )}
           {!rel && cat && (
@@ -135,6 +199,26 @@ export function PropositionXRayCard({
         <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">{p.summary}</p>
       )}
 
+      {/* Quick Risk Flags Row */}
+      {(riskFlags.length > 0 || p.ai_is_cosmetic) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {riskFlags.map((flag) => (
+            <span
+              key={flag}
+              className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800"
+            >
+              <Scale className="h-2.5 w-2.5" />
+              {RISK_FLAG_LABELS[flag] || flag}
+            </span>
+          ))}
+          {p.ai_is_cosmetic && !riskFlags.includes('lei_cosmetica') && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+              Lei Cosmética / Simbólica
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Expandable Technical X-Ray (Flaws & Impact) */}
       {hasAi && (
         <div>
@@ -155,6 +239,12 @@ export function PropositionXRayCard({
               {p.relevance_reason && (
                 <p className="text-slate-700">
                   <strong>Por que este nível de relevância?</strong> {p.relevance_reason}
+                </p>
+              )}
+
+              {p.ai_who_benefits && (
+                <p className="text-slate-700">
+                  <strong>Quem ganha e quem é afetado:</strong> {p.ai_who_benefits}
                 </p>
               )}
 
@@ -267,17 +357,36 @@ export function PropositionXRayCard({
             <span className="font-semibold text-slate-700">{p.author_name}</span>
           )}
         </div>
-        {p.source_url && (
-          <a
-            href={p.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#0F2942]"
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
           >
-            Fonte oficial
-            <ExternalLink className="h-3 w-3" />
-          </a>
-        )}
+            {copied ? <Check className="h-3 w-3" /> : <Share2 className="h-3 w-3" />}
+            {copied ? 'Copiado p/ WhatsApp!' : 'Compartilhar'}
+          </button>
+          {!hideDetailLink && (
+            <Link
+              to={`/proposicoes/${p.id}`}
+              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0F2942] hover:underline"
+            >
+              Abrir Raio-X
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          )}
+          {p.source_url && (
+            <a
+              href={p.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#0F2942]"
+            >
+              Fonte oficial
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
       </div>
     </article>
   )

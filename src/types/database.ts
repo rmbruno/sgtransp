@@ -168,6 +168,15 @@ export interface Proposition {
   ai_plain_summary: string | null
   ai_flaws: AiFlaw[] | null
   ai_impact: AiImpact | null
+  ai_theme?: string | null
+  ai_pocket_impact?: 'sim_imposto' | 'sim_gasto' | 'indireto' | 'nao' | null
+  ai_pocket_label?: string | null
+  ai_who_benefits?: string | null
+  ai_risk_flags?: string[] | null
+  ai_is_cosmetic?: boolean | null
+  enacted_law_number?: string | null
+  enacted_law_date?: string | null
+  enacted_law_url?: string | null
   ai_analyzed_at: string | null
   ai_model: string | null
   created_at: string
