@@ -122,8 +122,13 @@ async function main() {
   const payrollBatch = []
   const staffMap = new Map() // normalizedName -> staff obj
 
-  // 1. Sync TCE-RS 2024, 2025, 2026 Payroll (319* & Estagiários) + identify CC staff
-  for (const year of [2024, 2025, 2026]) {
+  const args = process.argv.slice(2)
+  const payrollOnly = args.includes('--payroll-only')
+  const cliYears = args.filter((a) => /^\d{4}$/.test(a)).map(Number)
+  const years = cliYears.length > 0 ? cliYears : [2024, 2025, 2026]
+
+  // 1. Sync TCE-RS Payroll (319* & Estagiários) + optionally identify CC staff
+  for (const year of years) {
     const zipUrl = `https://dados.tce.rs.gov.br/dados/municipal/empenhos/${year}/${ORGAO_CODE}.csv.zip`
     console.log(`Processando folha e equipe TCE-RS ${year}...`)
     const resp = await fetch(zipUrl, { headers: { 'User-Agent': 'SGTransparencia/1.0' } })
@@ -233,13 +238,17 @@ async function main() {
     if (error) throw error
   }
 
-  // Upsert newly discovered staff_members (avoid duplicates by normalized full_name)
-  const { data: existingStaff } = await supabase.from('staff_members').select('full_name')
-  const existingStaffSet = new Set((existingStaff || []).map((s) => normalize(s.full_name)))
-  const newStaff = Array.from(staffMap.values()).filter((s) => !existingStaffSet.has(normalize(s.full_name)))
-  if (newStaff.length > 0) {
-    const { error } = await supabase.from('staff_members').insert(newStaff)
-    if (error) throw error
+  // Upsert newly discovered staff_members (skip when --payroll-only is set!)
+  let newStaffCount = 0
+  if (!payrollOnly) {
+    const { data: existingStaff } = await supabase.from('staff_members').select('full_name')
+    const existingStaffSet = new Set((existingStaff || []).map((s) => normalize(s.full_name)))
+    const newStaff = Array.from(staffMap.values()).filter((s) => !existingStaffSet.has(normalize(s.full_name)))
+    if (newStaff.length > 0) {
+      const { error } = await supabase.from('staff_members').insert(newStaff)
+      if (error) throw error
+      newStaffCount = newStaff.length
+    }
   }
 
   // 2. Sync Temporary / Special Commissions from Câmara Resoluções (2025-2026)
@@ -275,15 +284,15 @@ async function main() {
   }
 
   await supabase.from('sync_logs').insert({
-    source_name: 'tcers_folha_equipe_comissoes',
+    source_name: payrollOnly ? `tcers_folha_historica (${years.join(',')})` : 'tcers_folha_equipe_comissoes',
     status: 'success',
-    records_processed: payrollBatch.length + newStaff.length + newCommissions,
-    records_inserted: payrollBatch.length + newStaff.length + newCommissions,
+    records_processed: payrollBatch.length + newStaffCount + newCommissions,
+    records_inserted: payrollBatch.length + newStaffCount + newCommissions,
     finished_at: new Date().toISOString(),
   })
 
   console.log(
-    `\nCONCLUÍDO! ${payrollBatch.length} lançamentos de folha (2024–2026), ${newStaff.length} assessores/CCs identificados e ${newCommissions} comissões temporárias sincronizadas!`
+    `\nCONCLUÍDO! ${payrollBatch.length} lançamentos de folha (${years.join(', ')}), ${newStaffCount} assessores/CCs identificados e ${newCommissions} comissões temporárias sincronizadas!`
   )
 }
 

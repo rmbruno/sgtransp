@@ -38,7 +38,7 @@ export function CouncilorsPage() {
   const [propsData, setPropsData] = useState<PropLite[]>([])
   const [diariasData, setDiariasData] = useState<DiariaLite[]>([])
   const [attData, setAttData] = useState<AttLite[]>([])
-  const [year, setYear] = useState<'TODOS' | '2026' | '2025' | '2024'>('2026')
+  const [year, setYear] = useState<'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'>('2026')
   const [statusFilter, setStatusFilter] = useState<'TODOS' | 'ATIVOS' | 'AFASTADOS' | '2024'>('TODOS')
   const [partyFilter, setPartyFilter] = useState('TODOS')
   const [sortBy, setSortBy] = useState<'normative' | 'diarias' | 'total' | 'name'>('normative')
@@ -50,9 +50,9 @@ export function CouncilorsPage() {
   useEffect(() => {
     Promise.all([
       supabase.from('councilors').select('*').order('parliamentary_name'),
-      supabase.from('propositions').select('councilor_id, year, category, relevance_level').limit(3000),
-      supabase.from('diarias').select('councilor_id, year, amount_net, amount_returned').limit(2000),
-      supabase.from('session_attendance').select('councilor_id, session_date, status').limit(2000),
+      supabase.from('propositions').select('councilor_id, year, category, relevance_level').limit(5000),
+      supabase.from('diarias').select('councilor_id, year, amount_net, amount_returned').limit(3000),
+      supabase.from('session_attendance').select('councilor_id, session_date, status').limit(4000),
     ]).then(([cRes, pRes, dRes, aRes]) => {
       setCouncilors((cRes.data as Councilor[]) || [])
       setPropsData((pRes.data as PropLite[]) || [])
@@ -155,7 +155,7 @@ export function CouncilorsPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
         <div>
           <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900">
-            Vereadores (2024–2026)
+            Vereadores (2021–2026)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Em exercício, afastados e legislatura anterior com indicadores filtrados por ano.
@@ -172,10 +172,13 @@ export function CouncilorsPage() {
       {/* 1-Tap Year Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-3">
         {[
-          { id: '2026' as const, label: 'Ano 2026' },
-          { id: '2025' as const, label: 'Ano 2025' },
-          { id: '2024' as const, label: 'Ano 2024' },
-          { id: 'TODOS' as const, label: 'Todos (2024–2026)' },
+          { id: '2026' as const, label: '2026' },
+          { id: '2025' as const, label: '2025' },
+          { id: '2024' as const, label: '2024' },
+          { id: '2023' as const, label: '2023' },
+          { id: '2022' as const, label: '2022' },
+          { id: '2021' as const, label: '2021' },
+          { id: 'TODOS' as const, label: 'Todos (2021–2026)' },
         ].map((pill) => (
           <button
             key={pill.id}

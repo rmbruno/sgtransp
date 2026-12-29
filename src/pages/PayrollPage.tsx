@@ -32,7 +32,7 @@ const EMPLOYMENT_LABELS: Record<string, { label: string; color: string }> = {
 
 export function PayrollPage() {
   const [records, setRecords] = useState<PayrollRecord[]>([])
-  const [year, setYear] = useState<string>('2025')
+  const [year, setYear] = useState<string>('2026')
   const [month, setMonth] = useState<string>('TODOS')
   const [empType, setEmpType] = useState<string>('TODOS')
   const [search, setSearch] = useState('')
@@ -216,8 +216,8 @@ export function PayrollPage() {
           onChange={(e) => setYear(e.target.value)}
           className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
         >
-          <option value="TODOS">Todos os anos</option>
-          {[2025, 2026, 2027, 2028].map((y) => (
+          <option value="TODOS">Todos os anos (2021–2026)</option>
+          {[2026, 2025, 2024, 2023, 2022, 2021].map((y) => (
             <option key={y} value={String(y)}>
               {y}
             </option>

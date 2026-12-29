@@ -99,7 +99,7 @@ export function ComparePage() {
   const [attData, setAttData] = useState<AttLite[]>([])
   const [payrollData, setPayrollData] = useState<PayrollLite[]>([])
   const [staffData, setStaffData] = useState<{ councilor_id: string | null; gross_salary: number | null }[]>([])
-  const [year, setYear] = useState<'2026' | '2025' | '2024' | 'TODOS'>('2026')
+  const [year, setYear] = useState<'2026' | '2025' | '2024' | '2023' | '2022' | '2021' | 'TODOS'>('2026')
   const [selectedIds, setSelectedIds] = useState<string[]>(['', '', ''])
   const [showMethod, setShowMethod] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -111,20 +111,20 @@ export function ComparePage() {
       supabase
         .from('propositions')
         .select('councilor_id, year, category, is_enacted, relevance_level')
-        .limit(3000),
+        .limit(5000),
       supabase
         .from('diarias')
         .select('councilor_id, year, amount_paid, amount_returned, amount_net')
-        .limit(2000),
+        .limit(3000),
       supabase
         .from('v_attendance_with_diarias')
         .select('councilor_id, session_date, status, justification_category, matched_diaria_id')
-        .limit(2000),
+        .limit(4000),
       supabase
         .from('payroll_records')
         .select('year, employment_type, gross_salary')
         .in('employment_type', ['vereador', 'comissionado'])
-        .limit(2000),
+        .limit(4000),
       supabase
         .from('staff_members')
         .select('councilor_id, gross_salary')
@@ -462,10 +462,13 @@ export function ComparePage() {
       {/* 1-Tap Year Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {[
-          { id: '2026' as const, label: 'Ano 2026' },
-          { id: '2025' as const, label: 'Ano 2025' },
-          { id: '2024' as const, label: 'Ano 2024' },
-          { id: 'TODOS' as const, label: 'Todos (2024–2026)' },
+          { id: '2026' as const, label: '2026' },
+          { id: '2025' as const, label: '2025' },
+          { id: '2024' as const, label: '2024' },
+          { id: '2023' as const, label: '2023' },
+          { id: '2022' as const, label: '2022' },
+          { id: '2021' as const, label: '2021' },
+          { id: 'TODOS' as const, label: 'Todos (2021–2026)' },
         ].map((pill) => (
           <button
             key={pill.id}

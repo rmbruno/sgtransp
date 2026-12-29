@@ -237,8 +237,12 @@ async function main() {
   }
   console.log(`   ${activeMatchedIds.size} em exercício | ${afastadosCount} marcados como afastados/licenciados.`)
 
-  // 2. Fetch propositions from 2024, 2025, 2026
-  console.log('2) Coletando proposições de 2024–2026 (18ª e 19ª Legislaturas)...')
+  const minYearArg = process.argv.find((a) => a.startsWith('--min-year='))
+  const MIN_YEAR = minYearArg ? Number(minYearArg.split('=')[1]) || 2024 : 2024
+  const MAX_PAGES = MIN_YEAR < 2024 ? 22 : 8
+
+  // 2. Fetch propositions from MIN_YEAR..2026
+  console.log(`2) Coletando proposições de ${MIN_YEAR}–2026 (18ª e 19ª Legislaturas)...`)
   const tipos = await fetchJsonWeb(baseUrl, token, 'proposicoes_tipos')
   const tipoMap = new Map(tipos.map((t) => [t.contract, t.titulo]))
 
@@ -246,7 +250,7 @@ async function main() {
   for (const contract of PRIORITY_TYPES) {
     const label = tipoMap.get(contract) || contract.replace(/-/g, ' ')
     let countForType = 0
-    for (let page = 1; page <= 8; page++) {
+    for (let page = 1; page <= MAX_PAGES; page++) {
       const items = await fetchJsonWeb(
         baseUrl,
         token,
@@ -255,17 +259,17 @@ async function main() {
       )
       if (!items || items.length === 0) break
 
-      let has2024Plus = false
+      let hasTargetYear = false
       for (const item of items) {
         const { number, year } = parseNumberAndYear(item.titulo, item.data)
-        if (year < 2024) continue
-        has2024Plus = true
+        if (year < MIN_YEAR) continue
+        hasTargetYear = true
         rawItems.push({ contract, label, item, number, year })
         countForType++
       }
-      if (!has2024Plus) break
+      if (!hasTargetYear) break
     }
-    console.log(`   ${label}: ${countForType} registros (2024–2026)`)
+    console.log(`   ${label}: ${countForType} registros (${MIN_YEAR}–2026)`)
   }
 
   // 3. Auto-discover missing 2024 / afastados councilors from proposition authorship

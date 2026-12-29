@@ -73,17 +73,17 @@ export function CostPerCitizenPage() {
   const [diarias, setDiarias] = useState<DiariaRow[]>([])
   const [propsData, setPropsData] = useState<PropRow[]>([])
   const [sessions, setSessions] = useState<SessionRow[]>([])
-  const [year, setYear] = useState<'2026' | '2025' | '2024' | 'TODOS'>('2026')
+  const [year, setYear] = useState<'2026' | '2025' | '2024' | '2023' | '2022' | '2021' | 'LEG19' | 'LEG18' | 'TODOS'>('2026')
   const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     Promise.all([
-      supabase.from('payroll_records').select('year, month, employment_type, gross_salary').limit(3000),
-      supabase.from('purchases').select('year, month, modality, amount_committed, amount_paid').limit(2000),
+      supabase.from('payroll_records').select('year, month, employment_type, gross_salary').limit(4000),
+      supabase.from('purchases').select('year, month, modality, amount_committed, amount_paid').limit(3000),
       supabase.from('diarias').select('year, month, amount_paid, amount_returned, amount_net').limit(2000),
-      supabase.from('propositions').select('year, category').limit(3000),
-      supabase.from('sessions').select('session_date').limit(1000),
+      supabase.from('propositions').select('year, category').limit(5000),
+      supabase.from('sessions').select('session_date').limit(1500),
     ]).then(([payRes, purRes, dRes, pRes, sRes]) => {
       setPayroll((payRes.data as PayrollRow[]) || [])
       setPurchases((purRes.data as PurchaseRow[]) || [])
@@ -94,16 +94,28 @@ export function CostPerCitizenPage() {
     })
   }, [])
 
-  const yearNum = year === 'TODOS' ? null : Number(year)
+  const yearNum = /^\d{4}$/.test(year) ? Number(year) : null
+  const inPeriodYear = (y: number) => {
+    if (yearNum) return y === yearNum
+    if (year === 'LEG19') return y >= 2025
+    if (year === 'LEG18') return y >= 2021 && y <= 2024
+    return true
+  }
+  const periodLabel =
+    year === 'TODOS'
+      ? '2021–2026'
+      : year === 'LEG19'
+        ? '19ª Leg. (2025–2026)'
+        : year === 'LEG18'
+          ? '18ª Leg. (2021–2024)'
+          : year
 
   const summary = useMemo(() => {
-    const paySlice = yearNum ? payroll.filter((r) => r.year === yearNum) : payroll
-    const purSlice = yearNum ? purchases.filter((r) => r.year === yearNum) : purchases
-    const dSlice = yearNum ? diarias.filter((r) => r.year === yearNum) : diarias
-    const pSlice = yearNum ? propsData.filter((r) => r.year === yearNum) : propsData
-    const sSlice = yearNum
-      ? sessions.filter((s) => String(s.session_date || '').startsWith(String(yearNum)))
-      : sessions
+    const paySlice = payroll.filter((r) => inPeriodYear(r.year))
+    const purSlice = purchases.filter((r) => inPeriodYear(r.year))
+    const dSlice = diarias.filter((r) => inPeriodYear(r.year))
+    const pSlice = propsData.filter((r) => inPeriodYear(r.year))
+    const sSlice = sessions.filter((s) => inPeriodYear(Number(String(s.session_date || '').slice(0, 4))))
 
     const vereadores = paySlice
       .filter((r) => r.employment_type === 'vereador')
@@ -230,7 +242,7 @@ export function CostPerCitizenPage() {
   }, [payroll, purchases, diarias, yearNum])
 
   const annualComparison = useMemo(() => {
-    return [2024, 2025, 2026].map((y) => {
+    return [2021, 2022, 2023, 2024, 2025, 2026].map((y) => {
       const f = payroll.filter((r) => r.year === y).reduce((a, b) => a + Number(b.gross_salary || 0), 0)
       const c = purchases
         .filter((r) => r.year === y)
@@ -249,7 +261,7 @@ export function CostPerCitizenPage() {
   }, [payroll, purchases, diarias])
 
   async function handleShareWhatsApp() {
-    const label = year === 'TODOS' ? '2024–2026' : year
+    const label = periodLabel
     const lines = [
       `💰 *SG Transparente — Quanto Custa a Câmara de São Gabriel (${label})*`,
       `• Gasto total apurado: *${formatBRL(summary.grandTotal)}*`,
@@ -285,18 +297,24 @@ export function CostPerCitizenPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(['2026', '2025', '2024', 'TODOS'] as const).map((y) => (
+            {(['2026', '2025', '2024', '2023', '2022', '2021', 'LEG19', 'LEG18', 'TODOS'] as const).map((y) => (
               <button
                 key={y}
                 type="button"
                 onClick={() => setYear(y)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 transition-colors ${
+                className={`rounded-full px-3 py-1.5 text-xs font-bold shrink-0 transition-colors ${
                   year === y
                     ? 'bg-[#0F2942] text-white'
                     : 'bg-white border border-slate-200 text-slate-600'
                 }`}
               >
-                {y === 'TODOS' ? '2024–2026' : y}
+                {y === 'TODOS'
+                  ? '2021–2026'
+                  : y === 'LEG19'
+                    ? '19ª Leg.'
+                    : y === 'LEG18'
+                      ? '18ª Leg.'
+                      : y}
               </button>
             ))}
           </div>
@@ -317,7 +335,7 @@ export function CostPerCitizenPage() {
         <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-5 items-center">
           <div className="lg:col-span-2 space-y-2">
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Custo Total Consolidado ({year === 'TODOS' ? '2024–2026' : year} • {summary.distinctMonths}{' '}
+              Custo Total Consolidado ({periodLabel} • {summary.distinctMonths}{' '}
               {summary.distinctMonths === 1 ? 'mês' : 'meses'} apurados)
             </p>
             <p className="text-3xl sm:text-5xl font-extrabold tracking-tight">
@@ -461,7 +479,7 @@ export function CostPerCitizenPage() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 pt-2 text-center text-xs">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-2 text-center text-xs">
             {annualComparison.map((a) => (
               <div key={a.year} className="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
                 <p className="font-extrabold text-[#0F2942]">{a.year}</p>

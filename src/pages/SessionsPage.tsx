@@ -46,7 +46,7 @@ export function SessionsPage() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [attendance, setAttendance] = useState<AttendanceWithDiaria[]>([])
   const [councilors, setCouncilors] = useState<Councilor[]>([])
-  const [year, setYear] = useState<'TODOS' | '2026' | '2025' | '2024'>('2026')
+  const [year, setYear] = useState<'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'>('2026')
   const [viewTab, setViewTab] = useState<'sessoes' | 'ranking' | 'falta_diaria'>('sessoes')
   const [search, setSearch] = useState('')
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
@@ -55,12 +55,12 @@ export function SessionsPage() {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('sessions').select('*').order('session_date', { ascending: false }).limit(500),
+      supabase.from('sessions').select('*').order('session_date', { ascending: false }).limit(1200),
       supabase
         .from('v_attendance_with_diarias')
         .select('*')
         .order('session_date', { ascending: false })
-        .limit(2000),
+        .limit(4000),
       supabase.from('councilors').select('*').order('parliamentary_name'),
     ]).then(([sRes, aRes, cRes]) => {
       const sList = (sRes.data as Session[]) || []
@@ -207,10 +207,13 @@ export function SessionsPage() {
       {/* 1-Tap Year Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {[
-          { id: '2026' as const, label: 'Ano 2026' },
-          { id: '2025' as const, label: 'Ano 2025' },
-          { id: '2024' as const, label: 'Ano 2024' },
-          { id: 'TODOS' as const, label: 'Todos (2024–2026)' },
+          { id: '2026' as const, label: '2026' },
+          { id: '2025' as const, label: '2025' },
+          { id: '2024' as const, label: '2024' },
+          { id: '2023' as const, label: '2023' },
+          { id: '2022' as const, label: '2022' },
+          { id: '2021' as const, label: '2021' },
+          { id: 'TODOS' as const, label: 'Todos (2021–2026)' },
         ].map((pill) => (
           <button
             key={pill.id}

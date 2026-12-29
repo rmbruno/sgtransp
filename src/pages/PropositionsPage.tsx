@@ -31,7 +31,7 @@ export function PropositionsPage() {
   const [councilors, setCouncilors] = useState<Pick<Councilor, 'id' | 'parliamentary_name' | 'slug'>[]>([])
   const [search, setSearch] = useState('')
   const [quickMode, setQuickMode] = useState<QuickMode>('LEIS')
-  const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024'>('TODOS')
+  const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'>('TODOS')
   const [relevanceFilter, setRelevanceFilter] = useState<'TODAS' | 'ALTA' | 'MEDIA' | 'BAIXA'>('TODAS')
   const [neighborhood, setNeighborhood] = useState('TODOS')
   const [status, setStatus] = useState('TODOS')
@@ -44,7 +44,7 @@ export function PropositionsPage() {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('propositions').select('*').order('presentation_date', { ascending: false }).limit(1500),
+      supabase.from('propositions').select('*').order('presentation_date', { ascending: false }).limit(4000),
       supabase.from('proposition_votes').select('id, proposition_id, voter_hash, vote').limit(5000),
       supabase.from('councilors').select('id, parliamentary_name, slug').order('parliamentary_name'),
     ]).then(([pRes, vRes, cRes]) => {
@@ -325,13 +325,20 @@ export function PropositionsPage() {
         <div className={`${showFilters ? 'grid' : 'hidden'} md:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5`}>
           <select
             value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value as 'TODOS' | '2026' | '2025' | '2024')}
+            onChange={(e) =>
+              setYearFilter(
+                e.target.value as 'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'
+              )
+            }
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium focus:bg-white focus:border-[#0F2942] focus:outline-none"
           >
-            <option value="TODOS">Todos os anos (2024–2026)</option>
-            <option value="2026">2026</option>
-            <option value="2025">2025</option>
-            <option value="2024">2024</option>
+            <option value="TODOS">Todos os anos (2021–2026)</option>
+            <option value="2026">2026 (19ª Leg.)</option>
+            <option value="2025">2025 (19ª Leg.)</option>
+            <option value="2024">2024 (18ª Leg.)</option>
+            <option value="2023">2023 (18ª Leg.)</option>
+            <option value="2022">2022 (18ª Leg.)</option>
+            <option value="2021">2021 (18ª Leg.)</option>
           </select>
 
           <select

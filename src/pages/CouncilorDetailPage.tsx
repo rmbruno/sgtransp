@@ -69,7 +69,7 @@ export function CouncilorDetailPage() {
     ai_attention_point: string | null
   } | null>(null)
   const [activeTab, setActiveTab] = useState<'proposicoes' | 'presencas' | 'diarias' | 'estrutura'>('proposicoes')
-  const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024'>('TODOS')
+  const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'>('TODOS')
   const [photoBroken, setPhotoBroken] = useState(false)
   const [loading, setLoading] = useState(true)
 
@@ -283,10 +283,13 @@ export function CouncilorDetailPage() {
       {/* 1-Tap Year Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-4">
         {[
-          { id: 'TODOS' as const, label: 'Todos (2024–2026)' },
+          { id: 'TODOS' as const, label: 'Todos (2021–2026)' },
           { id: '2026' as const, label: '2026' },
           { id: '2025' as const, label: '2025' },
           { id: '2024' as const, label: '2024' },
+          { id: '2023' as const, label: '2023' },
+          { id: '2022' as const, label: '2022' },
+          { id: '2021' as const, label: '2021' },
         ].map((pill) => (
           <button
             key={pill.id}
