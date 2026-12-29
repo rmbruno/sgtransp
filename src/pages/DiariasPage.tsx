@@ -8,7 +8,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts'
-import { Search, Download, Plane, RotateCcw, Wallet, CheckCircle2, SlidersHorizontal, MapPin } from 'lucide-react'
+import { Search, Download, Plane, RotateCcw, Wallet, CheckCircle2, SlidersHorizontal, MapPin, Sparkles } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Diaria } from '../types/database'
 import { StatCard } from '../components/StatCard'
@@ -27,6 +27,7 @@ export function DiariasPage() {
   const [month, setMonth] = useState<string>('TODOS')
   const [beneficiaryType, setBeneficiaryType] = useState<string>('TODOS')
   const [returnFilter, setReturnFilter] = useState<string>('TODOS')
+  const [clarityFilter, setClarityFilter] = useState<'TODAS' | 'generica'>('TODAS')
   const [search, setSearch] = useState('')
   const [showFilters, setShowFilters] = useState(false)
   const [visibleCount, setVisibleCount] = useState(30)
@@ -58,6 +59,7 @@ export function DiariasPage() {
       if (beneficiaryType !== 'TODOS' && d.beneficiary_type !== beneficiaryType) return false
       if (returnFilter === 'COM_DEVOLUCAO' && Number(d.amount_returned) <= 0) return false
       if (returnFilter === 'SEM_DEVOLUCAO' && Number(d.amount_returned) > 0) return false
+      if (clarityFilter === 'generica' && d.ai_clarity !== 'generica') return false
       if (
         q &&
         !d.beneficiary_name.toLowerCase().includes(q) &&
@@ -69,7 +71,7 @@ export function DiariasPage() {
       }
       return true
     })
-  }, [diarias, year, month, beneficiaryType, returnFilter, search])
+  }, [diarias, year, month, beneficiaryType, returnFilter, clarityFilter, search])
 
   const activeFiltersCount = [
     month !== 'TODOS',
@@ -202,6 +204,21 @@ export function DiariasPage() {
             {y}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            setClarityFilter((v) => (v === 'generica' ? 'TODAS' : 'generica'))
+            setVisibleCount(30)
+          }}
+          className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold shrink-0 border transition-colors ${
+            clarityFilter === 'generica'
+              ? 'bg-rose-600 text-white border-rose-600'
+              : 'bg-rose-50/70 border-rose-200 text-rose-800 hover:bg-rose-100'
+          }`}
+        >
+          <Sparkles className="h-3 w-3" />
+          Justificativa Vaga (IA)
+        </button>
       </div>
 
       {/* 2-Column Mobile KPIs */}
@@ -388,6 +405,34 @@ export function DiariasPage() {
                   </div>
 
                   <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{d.purpose}</p>
+
+                  {d.ai_clarity && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        title={d.ai_reason || ''}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          d.ai_clarity === 'clara'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : d.ai_clarity === 'generica'
+                              ? 'bg-rose-50 border-rose-200 text-rose-800'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                      >
+                        <Sparkles className="h-2.5 w-2.5" />
+                        Justificativa:{' '}
+                        {d.ai_clarity === 'clara'
+                          ? 'Clara'
+                          : d.ai_clarity === 'generica'
+                            ? 'Vaga / Genérica'
+                            : 'Parcial'}
+                      </span>
+                      {d.ai_category && (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {d.ai_category}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-lg bg-slate-50 py-1.5 px-1">

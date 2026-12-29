@@ -16,6 +16,7 @@ dist-ssr
 
 # Raw downloaded transparency PDFs (LGPD - never commit)
 src/pdf/
+supabase/.temp/
 
 # Editor directories and files
 .vscode/*

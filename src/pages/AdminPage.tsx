@@ -650,6 +650,65 @@ export function AdminPage() {
     }
   }
 
+  async function handleRunModuleAi(target: 'purchases' | 'diarias' | 'councilors', count = 5) {
+    setRunningAi(true)
+    setFeedback(null)
+    const labelMap = {
+      purchases: 'Compras',
+      diarias: 'Diárias',
+      councilors: 'Boletins dos Vereadores',
+    }
+    setAiProgress(`Preparando ${labelMap[target]} (0/${count})...`)
+    let totalAnalyzed = 0
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Sessão expirada.')
+
+      for (let step = 1; step <= count; step++) {
+        setAiProgress(`${labelMap[target]}: analisando ${step} de ${count}...`)
+        const resp = await fetch(
+          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-modules`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+            },
+            body: JSON.stringify({ target, limit: 1 }),
+          }
+        )
+        const json = await resp.json().catch(() => null)
+        if (!resp.ok || !json?.ok) {
+          throw new Error(json?.error || `Erro HTTP ${resp.status} em ${labelMap[target]}.`)
+        }
+        totalAnalyzed += Number(json.analyzed || 0)
+        if (Number(json.total_attempted || 0) === 0) break
+      }
+
+      setFeedback({
+        type: 'ok',
+        msg: `IA NVIDIA concluiu ${totalAnalyzed} análises em ${labelMap[target]} (salvas em cache no banco)!`,
+      })
+      await loadAdminData()
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg:
+          totalAnalyzed > 0
+            ? `${totalAnalyzed} itens analisados antes do aviso: ${err instanceof Error ? err.message : 'erro'}`
+            : err instanceof Error
+              ? err.message
+              : 'Erro na IA dos módulos.',
+      })
+    } finally {
+      setRunningAi(false)
+      setAiProgress(null)
+    }
+  }
+
   async function handleLinkExistingStaff(e: FormEvent) {
     e.preventDefault()
     setFeedback(null)
@@ -1279,8 +1338,40 @@ export function AdminPage() {
               <Sparkles className={`h-4 w-4 ${runningAi ? 'animate-spin' : ''}`} />
               {runningAi
                 ? aiProgress || 'Analisando na API NVIDIA...'
-                : `Analisar Próximos ${Math.min(5, aiPendingCount)} Projetos com IA NVIDIA`}
+                : `Analisar Próximos ${Math.min(5, aiPendingCount)} Projetos Prioritários (PL/PLC/Emendas)`}
             </button>
+
+            <div className="pt-4 border-t border-slate-100 space-y-2.5">
+              <p className="text-xs font-extrabold text-slate-800">
+                IA nos Demais Módulos (Cache Permanente • &lt; 35 RPM)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={runningAi}
+                  onClick={() => handleRunModuleAi('purchases', 5)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold text-[#0F2942] disabled:opacity-50"
+                >
+                  Traduzir 5 Compras
+                </button>
+                <button
+                  type="button"
+                  disabled={runningAi}
+                  onClick={() => handleRunModuleAi('diarias', 5)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold text-[#0F2942] disabled:opacity-50"
+                >
+                  Auditar 5 Diárias
+                </button>
+                <button
+                  type="button"
+                  disabled={runningAi}
+                  onClick={() => handleRunModuleAi('councilors', 5)}
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2.5 text-xs font-bold text-emerald-800 disabled:opacity-50"
+                >
+                  Gerar 5 Boletins (Vereadores)
+                </button>
+              </div>
+            </div>
           </div>
 
           <form onSubmit={handleQuickProposition} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">

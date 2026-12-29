@@ -18,6 +18,7 @@ import {
   Coins,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { CivicAssistantWidget } from './CivicAssistantWidget'
 import logoImg from '../assets/logo.png'
 
 const NAV_ITEMS = [
@@ -210,6 +211,8 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       <main className={`flex-1 ${isAdminRoute ? '' : 'pb-20 lg:pb-0'}`}>{children}</main>
+
+      {!isAdminRoute && <CivicAssistantWidget />}
 
       {/* Mobile Bottom Navigation Bar (Public Area Only) */}
       {!isAdminRoute && (

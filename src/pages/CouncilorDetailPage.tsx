@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Building2,
   CalendarCheck,
+  Sparkles,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type {
@@ -61,6 +62,12 @@ export function CouncilorDetailPage() {
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [staff, setStaff] = useState<StaffRow[]>([])
   const [chamberPayroll, setChamberPayroll] = useState<{ year: number; employment_type: string; gross_salary: number }[]>([])
+  const [aiBulletin, setAiBulletin] = useState<{
+    ai_bulletin: string | null
+    ai_focus_area: string | null
+    ai_strength: string | null
+    ai_attention_point: string | null
+  } | null>(null)
   const [activeTab, setActiveTab] = useState<'proposicoes' | 'presencas' | 'diarias' | 'estrutura'>('proposicoes')
   const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024'>('TODOS')
   const [photoBroken, setPhotoBroken] = useState(false)
@@ -80,7 +87,7 @@ export function CouncilorDetailPage() {
       setCouncilor(c)
 
       if (c) {
-        const [pRes, aRes, dRes, cmRes, stRes, payRes] = await Promise.all([
+        const [pRes, aRes, dRes, cmRes, stRes, payRes, bRes] = await Promise.all([
           supabase
             .from('propositions')
             .select('*')
@@ -110,6 +117,11 @@ export function CouncilorDetailPage() {
             .select('year, employment_type, gross_salary')
             .in('employment_type', ['vereador', 'comissionado'])
             .limit(2000),
+          supabase
+            .from('councilors')
+            .select('ai_bulletin, ai_focus_area, ai_strength, ai_attention_point')
+            .eq('id', c.id)
+            .maybeSingle(),
         ])
 
         const pList = (pRes.data as Proposition[]) || []
@@ -119,6 +131,14 @@ export function CouncilorDetailPage() {
         setCommissions((cmRes.data as unknown as CommissionRow[]) || [])
         setStaff((stRes.data as StaffRow[]) || [])
         setChamberPayroll((payRes.data as { year: number; employment_type: string; gross_salary: number }[]) || [])
+        setAiBulletin(
+          (bRes.data as {
+            ai_bulletin: string | null
+            ai_focus_area: string | null
+            ai_strength: string | null
+            ai_attention_point: string | null
+          } | null) || null
+        )
 
         if (pList.length > 0) {
           const { data: vData } = await supabase
@@ -314,6 +334,44 @@ export function CouncilorDetailPage() {
           accent="amber"
         />
       </div>
+
+      {/* Impartial AI Mandate Bulletin */}
+      {aiBulletin?.ai_bulletin && (
+        <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 sm:p-5 mb-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+              <Sparkles className="h-3.5 w-3.5" />
+              Boletim Imparcial do Mandato (IA • Dados Oficiais)
+            </span>
+            {aiBulletin.ai_focus_area && (
+              <span className="rounded-full bg-white border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-[#0F2942]">
+                Foco: {aiBulletin.ai_focus_area}
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">{aiBulletin.ai_bulletin}</p>
+          {(aiBulletin.ai_strength || aiBulletin.ai_attention_point) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              {aiBulletin.ai_strength && (
+                <div className="rounded-xl bg-white border border-emerald-200/70 p-3">
+                  <span className="block text-[10px] font-extrabold uppercase text-emerald-700">
+                    Ponto Forte Objetivo
+                  </span>
+                  <span className="text-slate-700 mt-0.5 block">{aiBulletin.ai_strength}</span>
+                </div>
+              )}
+              {aiBulletin.ai_attention_point && (
+                <div className="rounded-xl bg-white border border-amber-200/70 p-3">
+                  <span className="block text-[10px] font-extrabold uppercase text-amber-800">
+                    Ponto de Atenção
+                  </span>
+                  <span className="text-slate-700 mt-0.5 block">{aiBulletin.ai_attention_point}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 mb-6 overflow-x-auto no-scrollbar">

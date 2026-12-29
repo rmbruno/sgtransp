@@ -22,6 +22,11 @@ export interface Councilor {
   status: 'em_exercicio' | 'licenciado' | 'suplente' | 'afastado' | 'encerrado'
   board_role: string | null
   bio: string | null
+  ai_bulletin?: string | null
+  ai_focus_area?: string | null
+  ai_strength?: string | null
+  ai_attention_point?: string | null
+  ai_bulletin_updated_at?: string | null
   source_url: string | null
   created_at: string
   updated_at: string
@@ -111,6 +116,9 @@ export interface Purchase {
   description: string
   amount_committed: number
   amount_paid: number
+  ai_plain_description?: string | null
+  ai_category?: string | null
+  ai_analyzed_at?: string | null
   source_url: string | null
 }
 
@@ -238,6 +246,10 @@ export interface Diaria {
   amount_returned: number
   amount_net: number
   accountability_status: 'aprovada' | 'pendente' | 'devolvida_parcial' | 'devolvida_integral' | 'irregular'
+  ai_clarity?: 'clara' | 'parcial' | 'generica' | null
+  ai_category?: string | null
+  ai_reason?: string | null
+  ai_analyzed_at?: string | null
   source_url: string | null
   created_at: string
 }

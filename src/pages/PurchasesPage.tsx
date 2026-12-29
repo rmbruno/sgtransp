@@ -18,6 +18,7 @@ import {
   FileCheck2,
   SlidersHorizontal,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Purchase } from '../types/database'
@@ -366,8 +367,17 @@ export function PurchasesPage() {
                   {mod.label}
                 </span>
               </div>
-              <p className="text-xs font-semibold text-[#0F2942]">{p.category}</p>
-              <p className="text-xs text-slate-600 line-clamp-2">{p.description}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-xs font-semibold text-[#0F2942]">{p.ai_category || p.category}</p>
+                {p.ai_plain_description && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                    <Sparkles className="h-2.5 w-2.5" /> IA
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-700 line-clamp-2">
+                {p.ai_plain_description || p.description}
+              </p>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                 <span>
                   Empenhado: <strong className="text-slate-900">{formatBRL(p.amount_committed)}</strong>
@@ -414,8 +424,17 @@ export function PurchasesPage() {
                       )}
                     </td>
                     <td className="px-4 py-3.5 max-w-sm">
-                      <p className="text-xs font-bold text-[#0F2942]">{p.category}</p>
-                      <p className="text-xs text-slate-600 line-clamp-2 mt-0.5">{p.description}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-[#0F2942]">{p.ai_category || p.category}</p>
+                        {p.ai_plain_description && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                            <Sparkles className="h-2.5 w-2.5" /> IA
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 line-clamp-2 mt-0.5">
+                        {p.ai_plain_description || p.description}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5">
                       <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${mod.color}`}>
