@@ -17,7 +17,15 @@ export function AdminVozDaRuaTab({ councilors }: AdminVozDaRuaTabProps) {
   >([])
   const [loading, setLoading] = useState(true)
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [pendingSeverity, setPendingSeverity] = useState<Record<string, CivicReport['severity']>>({})
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const SEVERITY_SLA: Record<CivicReport['severity'], number> = {
+    critica: 5,
+    alta: 15,
+    moderada: 30,
+    baixa: 45,
+  }
 
   async function loadReports() {
     setLoading(true)
@@ -153,17 +161,39 @@ export function AdminVozDaRuaTab({ councilors }: AdminVozDaRuaTabProps) {
                       <span className="ml-2 text-xs font-bold text-emerald-700">{r.category}</span>
                       <span className="ml-2 text-[11px] text-slate-400">{formatDateBR(r.created_at)}</span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={pendingSeverity[r.id] || r.severity || 'moderada'}
+                        onChange={(e) =>
+                          setPendingSeverity((prev) => ({
+                            ...prev,
+                            [r.id]: e.target.value as CivicReport['severity'],
+                          }))
+                        }
+                        className="rounded-xl border border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-xs font-bold text-amber-950"
+                      >
+                        <option value="critica">Gravidade: Crítica (5d)</option>
+                        <option value="alta">Gravidade: Alta (15d)</option>
+                        <option value="moderada">Gravidade: Moderada (30d)</option>
+                        <option value="baixa">Gravidade: Baixa (45d)</option>
+                      </select>
                       <button
                         type="button"
                         disabled={savingId === r.id}
-                        onClick={() =>
+                        onClick={() => {
+                          const chosenSev = pendingSeverity[r.id] || r.severity || 'moderada'
+                          const chosenSla = SEVERITY_SLA[chosenSev]
                           updateReport(
                             r.id,
-                            { is_approved: true, status: 'publicado' },
-                            'Relato aprovado na moderação e publicado no mural Voz da Rua.'
+                            {
+                              is_approved: true,
+                              status: 'publicado',
+                              severity: chosenSev,
+                              sla_days: chosenSla,
+                            },
+                            `Relato aprovado na moderação (Gravidade: ${chosenSev}, prazo cívico: ${chosenSla} dias) e publicado no Voz da Rua.`
                           )
-                        }
+                        }}
                         className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
@@ -271,7 +301,26 @@ export function AdminVozDaRuaTab({ councilors }: AdminVozDaRuaTabProps) {
                     <strong>{r.address_reference}:</strong> {r.description}
                   </p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <select
+                      value={r.severity}
+                      disabled={savingId === r.id}
+                      onChange={(e) => {
+                        const nextSev = e.target.value as CivicReport['severity']
+                        updateReport(
+                          r.id,
+                          { severity: nextSev, sla_days: SEVERITY_SLA[nextSev] },
+                          `Gravidade ajustada para ${nextSev} (prazo cívico: ${SEVERITY_SLA[nextSev]} dias).`
+                        )
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                    >
+                      <option value="critica">Gravidade: Crítica (5d)</option>
+                      <option value="alta">Gravidade: Alta (15d)</option>
+                      <option value="moderada">Gravidade: Moderada (30d)</option>
+                      <option value="baixa">Gravidade: Baixa (45d)</option>
+                    </select>
+
                     <select
                       value={r.status}
                       disabled={savingId === r.id}

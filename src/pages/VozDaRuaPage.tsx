@@ -18,28 +18,41 @@ import {
   Upload,
   Loader2,
   Info,
+  HelpCircle,
+  ChevronDown,
+  ChevronUp,
+  History,
+  ExternalLink,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { CivicReport, Councilor, Proposition } from '../types/database'
-import { formatDateBR, getOrCreateVoterHash } from '../lib/format'
+import { formatDateBR, getOrCreateVoterHash, normalizeName } from '../lib/format'
 import { uploadCivicReportPhoto } from '../lib/imageUpload'
 import { StatCard } from '../components/StatCard'
 
-const CATEGORIES: {
-  name: string
-  defaultSeverity: CivicReport['severity']
-  defaultSla: number
-}[] = [
-  { name: 'Buraco / Pavimentação', defaultSeverity: 'alta', defaultSla: 15 },
-  { name: 'Iluminação Pública', defaultSeverity: 'alta', defaultSla: 10 },
-  { name: 'Esgoto / Água / Alagamento', defaultSeverity: 'critica', defaultSla: 7 },
-  { name: 'Estrada Rural / Interior', defaultSeverity: 'alta', defaultSla: 15 },
-  { name: 'Saúde / Posto / Remédio', defaultSeverity: 'critica', defaultSla: 5 },
-  { name: 'Lixo / Terreno Baldio', defaultSeverity: 'moderada', defaultSla: 15 },
-  { name: 'Trânsito / Sinalização', defaultSeverity: 'alta', defaultSla: 15 },
-  { name: 'Escola / Creche / Praça', defaultSeverity: 'moderada', defaultSla: 20 },
-  { name: 'Outro Problema Urbano', defaultSeverity: 'moderada', defaultSla: 30 },
+const CATEGORIES: string[] = [
+  'Buraco / Pavimentação',
+  'Iluminação Pública',
+  'Esgoto / Água / Alagamento',
+  'Estrada Rural / Interior',
+  'Saúde / Posto / Remédio',
+  'Lixo / Terreno Baldio',
+  'Trânsito / Sinalização',
+  'Escola / Creche / Praça',
+  'Outro Problema Urbano',
 ]
+
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  'Buraco / Pavimentação': ['buraco', 'patrolamento', 'pavimentacao', 'asfalto', 'calcamento', 'via', 'rua', 'tapa'],
+  'Iluminação Pública': ['iluminacao', 'luminaria', 'lampada', 'poste', 'escuro', 'energia', 'led'],
+  'Esgoto / Água / Alagamento': ['esgoto', 'bueiro', 'drenagem', 'alagamento', 'agua', 'valeta', 'saneamento'],
+  'Estrada Rural / Interior': ['estrada', 'rural', 'interior', 'ponte', 'bueiro', 'patrolamento', 'cascalho'],
+  'Saúde / Posto / Remédio': ['saude', 'posto', 'esf', 'ubs', 'medico', 'remedio', 'medicamento', 'hospital'],
+  'Lixo / Terreno Baldio': ['lixo', 'entulho', 'limpeza', 'terreno', 'baldio', 'rocada', 'capina'],
+  'Trânsito / Sinalização': ['transito', 'sinalizacao', 'faixa', 'quebra', 'lombada', 'semaforo', 'placa'],
+  'Escola / Creche / Praça': ['escola', 'creche', 'praca', 'parque', 'quadra', 'iluminacao'],
+  'Outro Problema Urbano': [],
+}
 
 const SG_NEIGHBORHOODS = [
   'Centro',
@@ -96,6 +109,89 @@ const STATUS_META: Record<CivicReport['status'], { label: string; color: string 
   arquivado: { label: 'Arquivado', color: 'bg-slate-100 text-slate-500 border-slate-200' },
 }
 
+const FAQ_ITEMS = [
+  {
+    q: 'Preciso criar conta ou me identificar?',
+    a: 'Não. O relato é 100% sem cadastro e anônimo por padrão. Se quiser receber retorno, pode informar nome ou WhatsApp — esses dados ficam ocultos do público (protegidos pela LGPD) e visíveis apenas à moderação.',
+  },
+  {
+    q: 'Por que meu relato não aparece imediatamente no mural?',
+    a: 'Para proteger a privacidade de moradores e evitar spam, fotos com rostos/placas ou conteúdos impróprios, todo relato passa por uma moderação rápida. Você já recebe o protocolo na hora e pode acompanhar o andamento na barra de consulta.',
+  },
+  {
+    q: 'Quem define a gravidade e o prazo cívico?',
+    a: 'A equipe de moderação define a gravidade (Crítica 5d, Alta 15d, Moderada 30d ou Baixa 45d) na aprovação, garantindo critérios técnicos padronizados para toda a cidade.',
+  },
+  {
+    q: 'Como funciona o cruzamento com a Câmara Municipal?',
+    a: 'Cruzamos automaticamente o bairro, rua e problema relatado com as 3.276 proposições oficiais da Câmara (Indicações, Pedidos de Informação e PLs). Se já houve um pedido anterior de algum vereador, mostramos a data e o documento oficial!',
+  },
+]
+
+type PropMatchLite = Pick<
+  Proposition,
+  'id' | 'proposition_type' | 'number' | 'year' | 'presentation_date' | 'author_name' | 'summary' | 'neighborhood' | 'source_url'
+>
+
+const STOPWORDS = new Set([
+  'para', 'como', 'mais', 'muito', 'esta', 'este', 'pela', 'pelo', 'entre', 'sobre',
+  'onde', 'esta', 'com', 'sem', 'das', 'dos', 'que', 'uma', 'rua', 'avenida', 'bairro',
+  'prox', 'proximo', 'frente', 'esquina', 'numero', 'sao', 'gabriel',
+])
+
+function findSimilarChamberRecords(
+  neighborhood: string,
+  addressRef: string,
+  category: string,
+  description: string,
+  allProps: PropMatchLite[]
+): PropMatchLite[] {
+  const normBairro = normalizeName(neighborhood)
+  const streetTokens = normalizeName(addressRef)
+    .split(' ')
+    .filter((t) => t.length >= 4 && !STOPWORDS.has(t))
+  const descTokens = normalizeName(description)
+    .split(' ')
+    .filter((t) => t.length >= 4 && !STOPWORDS.has(t))
+  const catKeywords = CATEGORY_KEYWORDS[category] || []
+
+  if (!normBairro && streetTokens.length === 0) return []
+
+  const scored: { prop: PropMatchLite; score: number }[] = []
+  for (const p of allProps) {
+    const hay = normalizeName(`${p.neighborhood || ''} ${p.summary}`)
+    let score = 0
+
+    const bairroMatch =
+      normBairro &&
+      normBairro !== 'outro bairro localidade' &&
+      (normalizeName(p.neighborhood || '') === normBairro || hay.includes(normBairro))
+    if (bairroMatch) score += 3
+
+    let streetHits = 0
+    for (const tok of streetTokens) {
+      if (hay.includes(tok)) streetHits++
+    }
+    if (streetHits > 0) score += streetHits * 3
+
+    const catHit = catKeywords.some((kw) => hay.includes(kw))
+    if (catHit) score += 2
+
+    const descHits = descTokens.filter((tok) => hay.includes(tok)).length
+    if (descHits > 0) score += Math.min(3, descHits)
+
+    // Require strong relevance: either same neighborhood + topic/street, or direct street match + topic
+    if ((bairroMatch && (catHit || streetHits > 0 || descHits > 0)) || (streetHits >= 1 && (catHit || descHits >= 1))) {
+      scored.push({ prop: p, score })
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || String(b.prop.presentation_date || '').localeCompare(String(a.prop.presentation_date || '')))
+    .slice(0, 3)
+    .map((x) => x.prop)
+}
+
 function daysOpen(createdAt: string, resolvedAt?: string | null): number {
   const start = new Date(createdAt).getTime()
   const end = resolvedAt ? new Date(resolvedAt).getTime() : Date.now()
@@ -106,8 +202,9 @@ export function VozDaRuaPage() {
   const [reports, setReports] = useState<CivicReport[]>([])
   const [myConfirmations, setMyConfirmations] = useState<Set<string>>(new Set())
   const [councilors, setCouncilors] = useState<Pick<Councilor, 'id' | 'parliamentary_name' | 'slug' | 'party'>[]>([])
-  const [propositions, setPropositions] = useState<Pick<Proposition, 'id' | 'proposition_type' | 'number' | 'year'>[]>([])
+  const [propositions, setPropositions] = useState<PropMatchLite[]>([])
   const [loading, setLoading] = useState(true)
+  const [showFaq, setShowFaq] = useState(false)
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<'TODOS' | 'ABERTOS' | 'VENCIDOS' | 'ENCAMINHADOS' | 'RESOLVIDOS'>('TODOS')
@@ -121,11 +218,9 @@ export function VozDaRuaPage() {
   const [protocolErr, setProtocolErr] = useState<string | null>(null)
   const [searchingProtocol, setSearchingProtocol] = useState(false)
 
-  // New Report Modal
+  // Full-Screen New Report Modal
   const [modalOpen, setModalOpen] = useState(false)
-  const [category, setCategory] = useState(CATEGORIES[0].name)
-  const [severity, setSeverity] = useState<CivicReport['severity']>(CATEGORIES[0].defaultSeverity)
-  const [slaDays, setSlaDays] = useState(CATEGORIES[0].defaultSla)
+  const [category, setCategory] = useState(CATEGORIES[0])
   const [neighborhood, setNeighborhood] = useState('Centro')
   const [addressRef, setAddressRef] = useState('')
   const [description, setDescription] = useState('')
@@ -152,18 +247,31 @@ export function VozDaRuaPage() {
         .limit(200),
       supabase.from('civic_report_confirmations').select('report_id').eq('voter_hash', voterHash),
       supabase.from('councilors').select('id, parliamentary_name, slug, party'),
-      supabase.from('propositions').select('id, proposition_type, number, year').limit(500),
+      supabase
+        .from('propositions')
+        .select('id, proposition_type, number, year, presentation_date, author_name, summary, neighborhood, source_url')
+        .in('category', ['expediente', 'fiscalizacao', 'normativa'])
+        .not('proposition_type', 'ilike', '%Justificativa%')
+        .order('presentation_date', { ascending: false })
+        .limit(1200),
     ])
     setReports((rRes.data as CivicReport[]) || [])
     setMyConfirmations(new Set((confRes.data || []).map((x: { report_id: string }) => x.report_id)))
     setCouncilors((cRes.data as Pick<Councilor, 'id' | 'parliamentary_name' | 'slug' | 'party'>[]) || [])
-    setPropositions((pRes.data as Pick<Proposition, 'id' | 'proposition_type' | 'number' | 'year'>[]) || [])
+    setPropositions((pRes.data as PropMatchLite[]) || [])
     setLoading(false)
   }
 
   useEffect(() => {
     loadData()
   }, [])
+
+  // Live cross-reference inside the submission modal as the citizen types neighborhood/street/problem
+  const liveChamberMatches = useMemo(() => {
+    if (!modalOpen) return []
+    if (addressRef.trim().length < 3 && description.trim().length < 6) return []
+    return findSimilarChamberRecords(neighborhood, addressRef, category, description, propositions)
+  }, [modalOpen, neighborhood, addressRef, category, description, propositions])
 
   const councilorMap = useMemo(() => {
     const m = new Map<string, Pick<Councilor, 'id' | 'parliamentary_name' | 'slug' | 'party'>>()
@@ -172,7 +280,7 @@ export function VozDaRuaPage() {
   }, [councilors])
 
   const propMap = useMemo(() => {
-    const m = new Map<string, Pick<Proposition, 'id' | 'proposition_type' | 'number' | 'year'>>()
+    const m = new Map<string, PropMatchLite>()
     propositions.forEach((p) => m.set(p.id, p))
     return m
   }, [propositions])
@@ -267,10 +375,11 @@ export function VozDaRuaPage() {
         uploadedUrls.push(url)
       }
 
+      // Severity and SLA are finalized by the Admin upon approval (defaults to moderada/30d while pending)
       const { data, error } = await supabase.rpc('submit_civic_report', {
         p_category: category,
-        p_severity: severity,
-        p_sla_days: slaDays,
+        p_severity: 'moderada',
+        p_sla_days: 30,
         p_neighborhood: neighborhood,
         p_address_reference: addressRef.trim(),
         p_description: description.trim(),
@@ -331,7 +440,7 @@ export function VozDaRuaPage() {
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
               Sem cadastro, anônimo ou identificado, com até 2 fotos, protocolo de acompanhamento,
-              relógio de prazo cívico e vínculo direto com Indicações e vereadores da Câmara.
+              cruzamento automático com pedidos anteriores na Câmara e relógio de prazo cívico.
             </p>
           </div>
           <button
@@ -348,6 +457,42 @@ export function VozDaRuaPage() {
           </button>
         </div>
       </div>
+
+      {/* Citizen Guide / FAQ ("Como Funciona o Voz da Rua?") */}
+      <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowFaq((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-2">
+            <HelpCircle className="h-4 w-4 text-emerald-700 shrink-0" />
+            <div>
+              <h2 className="text-xs sm:text-sm font-extrabold text-emerald-950">
+                Como funciona o Voz da Rua? (Principais dúvidas)
+              </h2>
+              <p className="text-[11px] text-emerald-900/80">
+                Entenda o anonimato, a moderação rápida, o prazo e o cruzamento com a Câmara
+              </p>
+            </div>
+          </div>
+          <span className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 inline-flex items-center gap-1 shrink-0">
+            {showFaq ? 'Ocultar' : 'Ler guia'}
+            {showFaq ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </span>
+        </button>
+
+        {showFaq && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+            {FAQ_ITEMS.map((item) => (
+              <div key={item.q} className="rounded-xl bg-white border border-emerald-200/70 p-3 text-xs space-y-1">
+                <p className="font-extrabold text-[#0F2942]">{item.q}</p>
+                <p className="text-slate-600 leading-relaxed">{item.a}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -417,7 +562,7 @@ export function VozDaRuaPage() {
             <p className="text-slate-600">{protocolResult.description}</p>
             {!protocolResult.is_approved && (
               <p className="text-[11px] text-amber-800 font-semibold pt-1">
-                Seu relato foi recebido e está na fila rápida de moderação (LGPD/anti-spam) antes de ir ao mural público.
+                Seu relato foi recebido e está na fila rápida de moderação (onde a gravidade e o prazo cívico serão definidos) antes de ir ao mural público.
               </p>
             )}
             {protocolResult.resolution_note && (
@@ -484,8 +629,8 @@ export function VozDaRuaPage() {
           >
             <option value="TODAS">Todas as categorias</option>
             {CATEGORIES.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name}
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </select>
@@ -530,6 +675,9 @@ export function VozDaRuaPage() {
             const isOverdue = r.status !== 'resolvido' && r.status !== 'arquivado' && days > r.sla_days
             const linkedC = r.linked_councilor_id ? councilorMap.get(r.linked_councilor_id) : null
             const linkedP = r.linked_proposition_id ? propMap.get(r.linked_proposition_id) : null
+            const autoChamberHistory = !linkedP
+              ? findSimilarChamberRecords(r.neighborhood, r.address_reference, r.category, r.description, propositions)[0] || null
+              : null
             const confirmed = myConfirmations.has(r.id)
 
             return (
@@ -545,7 +693,7 @@ export function VozDaRuaPage() {
                         {r.protocol}
                       </span>
                       <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${sev.color}`}>
-                        {sev.label}
+                        Gravidade: {sev.label}
                       </span>
                       <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${st.color}`}>
                         {st.label}
@@ -591,6 +739,39 @@ export function VozDaRuaPage() {
                   </div>
 
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{r.description}</p>
+
+                  {/* Automatic Historical Match in Câmara Records */}
+                  {autoChamberHistory && (
+                    <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs space-y-1">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-amber-900">
+                        <History className="h-3.5 w-3.5" />
+                        Registro anterior encontrado na Câmara ({formatDateBR(autoChamberHistory.presentation_date)})
+                      </p>
+                      <p className="text-slate-800 font-semibold">
+                        {autoChamberHistory.proposition_type} nº {autoChamberHistory.number}/{autoChamberHistory.year}{' '}
+                        — <span className="text-[#0F2942]">{autoChamberHistory.author_name}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2">{autoChamberHistory.summary}</p>
+                      <div className="flex items-center gap-3 pt-0.5">
+                        <Link
+                          to={`/proposicoes/${autoChamberHistory.id}`}
+                          className="text-[11px] font-bold text-[#0F2942] underline"
+                        >
+                          Ver pedido no SG Transparente
+                        </Link>
+                        {autoChamberHistory.source_url && (
+                          <a
+                            href={autoChamberHistory.source_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-900 hover:underline"
+                          >
+                            Documento oficial <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Photos (Before / After comparison when resolved) */}
                   {(r.photo_urls?.length > 0 || r.photo_after_url) && (
@@ -653,7 +834,7 @@ export function VozDaRuaPage() {
                       )}
                       {linkedP && (
                         <p className="text-sky-950">
-                          <strong>Documento na Câmara:</strong>{' '}
+                          <strong>Pedido oficial na Câmara ({formatDateBR(linkedP.presentation_date)}):</strong>{' '}
                           <Link
                             to={`/proposicoes/${linkedP.id}`}
                             className="font-bold text-emerald-800 underline"
@@ -711,130 +892,119 @@ export function VozDaRuaPage() {
         </span>
       </div>
 
-      {/* Modal: Submit New Report */}
+      {/* FULL-SCREEN RESPONSIVE MODAL: Submit New Report */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
-            <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between gap-2 z-10">
+        <div className="fixed inset-0 z-50 bg-white flex flex-col">
+          {/* Sticky Top Bar */}
+          <div className="sticky top-0 bg-[#0F2942] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-3 z-10 shadow-sm">
+            <div className="mx-auto max-w-3xl w-full flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">Relatar Problema na Rua</h2>
-                <p className="text-[11px] text-slate-500">Sem cadastro • Até 2 fotos • Protocolo na hora</p>
+                <h2 className="text-base sm:text-lg font-extrabold">Relatar Problema na Rua</h2>
+                <p className="text-[11px] text-slate-300">
+                  Sem cadastro • Até 2 fotos • Gravidade definida pela moderação
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100"
+                className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white"
+                aria-label="Fechar formulário"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
+          </div>
 
-            {createdProtocol ? (
-              <div className="p-6 text-center space-y-4">
-                <CheckCircle2 className="h-12 w-12 text-emerald-600 mx-auto" />
-                <div>
-                  <p className="text-xs font-bold uppercase text-emerald-700">Relato Registrado!</p>
-                  <p className="text-2xl font-mono font-extrabold text-[#0F2942] mt-1">
-                    {createdProtocol}
-                  </p>
-                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                    Guarde este protocolo para acompanhar o andamento. Seu relato passou para a{' '}
-                    <strong>moderação rápida</strong> (proteção LGPD/anti-spam) e entrará no mural
-                    público assim que aprovado.
-                  </p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(createdProtocol)
-                      setCopiedId('modal-proto')
-                      setTimeout(() => setCopiedId(null), 2000)
-                    }}
-                    className="rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-bold text-white"
-                  >
-                    {copiedId === 'modal-proto' ? 'Protocolo Copiado!' : 'Copiar Protocolo'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProtocolQuery(createdProtocol)
-                      setModalOpen(false)
-                    }}
-                    className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700"
-                  >
-                    Fechar
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitReport} className="p-5 space-y-4">
-                {submitErr && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-                    {submitErr}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Scrollable Body */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-slate-50/70">
+            <div className="mx-auto max-w-3xl w-full">
+              {createdProtocol ? (
+                <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center space-y-5 shadow-xs">
+                  <CheckCircle2 className="h-14 w-14 text-emerald-600 mx-auto" />
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Categoria *</label>
-                    <select
-                      value={category}
-                      onChange={(e) => {
-                        const found = CATEGORIES.find((c) => c.name === e.target.value)
-                        setCategory(e.target.value)
-                        if (found) {
-                          setSeverity(found.defaultSeverity)
-                          setSlaDays(found.defaultSla)
-                        }
+                    <p className="text-xs font-bold uppercase text-emerald-700">Relato Registrado!</p>
+                    <p className="text-3xl font-mono font-extrabold text-[#0F2942] mt-1">
+                      {createdProtocol}
+                    </p>
+                    <p className="text-sm text-slate-600 mt-3 leading-relaxed max-w-lg mx-auto">
+                      Guarde este protocolo para acompanhar o andamento. Seu relato passou para a{' '}
+                      <strong>moderação rápida</strong> (onde a gravidade e o prazo serão definidos)
+                      e entrará no mural público assim que aprovado.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(createdProtocol)
+                        setCopiedId('modal-proto')
+                        setTimeout(() => setCopiedId(null), 2000)
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm"
+                      className="rounded-xl bg-[#0F2942] px-5 py-3 text-xs font-bold text-white"
                     >
-                      {CATEGORIES.map((c) => (
-                        <option key={c.name} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Gravidade (Prazo: {slaDays} dias)
-                    </label>
-                    <select
-                      value={severity}
-                      onChange={(e) => {
-                        const sv = e.target.value as CivicReport['severity']
-                        setSeverity(sv)
-                        setSlaDays(SEVERITY_META[sv].defaultSla)
+                      {copiedId === 'modal-proto' ? 'Protocolo Copiado!' : 'Copiar Protocolo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProtocolQuery(createdProtocol)
+                        setModalOpen(false)
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm"
+                      className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-xs font-bold text-slate-700"
                     >
-                      <option value="critica">Crítica — Risco Imediato (5 dias)</option>
-                      <option value="alta">Alta (15 dias)</option>
-                      <option value="moderada">Moderada (30 dias)</option>
-                      <option value="baixa">Baixa / Melhoria (45 dias)</option>
-                    </select>
+                      Voltar para o Voz da Rua
+                    </button>
                   </div>
                 </div>
+              ) : (
+                <form
+                  id="voz-da-rua-form"
+                  onSubmit={handleSubmitReport}
+                  className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 space-y-5 shadow-xs"
+                >
+                  {submitErr && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-800">
+                      {submitErr}
+                    </div>
+                  )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Bairro *</label>
-                    <select
-                      value={neighborhood}
-                      onChange={(e) => setNeighborhood(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm"
-                    >
-                      {SG_NEIGHBORHOODS.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Categoria do Problema *
+                      </label>
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
+                      >
+                        {CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Bairro / Localidade *
+                      </label>
+                      <select
+                        value={neighborhood}
+                        onChange={(e) => setNeighborhood(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
+                      >
+                        {SG_NEIGHBORHOODS.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       Rua / Ponto de Referência *
                     </label>
                     <input
@@ -842,113 +1012,167 @@ export function VozDaRuaPage() {
                       required
                       value={addressRef}
                       onChange={(e) => setAddressRef(e.target.value)}
-                      placeholder="Ex: Rua Cel. Soares, próx. nº 320"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm"
+                      placeholder="Ex: Rua Cel. Soares, próximo ao nº 320 / esquina com..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Descreva o problema *
-                  </label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Conte há quanto tempo está assim e qual o impacto para os moradores..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm"
-                  />
-                </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Descreva o problema *
+                    </label>
+                    <textarea
+                      required
+                      rows={4}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Conte há quanto tempo está assim e qual o impacto para os moradores..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-[#0F2942] focus:outline-none"
+                    />
+                  </div>
 
-                {/* Up to 2 Photos */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Fotos do local (opcional — até 2 imagens)
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selectedFiles.map((f, idx) => (
-                      <div
-                        key={`${f.name}-${idx}`}
-                        className="relative rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex items-center gap-2"
-                      >
-                        <Camera className="h-3.5 w-3.5 text-emerald-600" />
-                        <span className="max-w-[140px] truncate">{f.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                          className="text-rose-600 hover:text-rose-800"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                  {/* LIVE CROSS-REFERENCE: Existing Câmara Records for the Same Neighborhood/Street */}
+                  {liveChamberMatches.length > 0 && (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2.5">
+                      <div className="flex items-start gap-2">
+                        <History className="h-4 w-4 text-amber-800 shrink-0 mt-0.5" />
+                        <div className="text-xs text-amber-950">
+                          <p className="font-extrabold">
+                            Já existem {liveChamberMatches.length}{' '}
+                            {liveChamberMatches.length === 1 ? 'registro anterior' : 'registros anteriores'} na
+                            Câmara para {neighborhood} / tema semelhante!
+                          </p>
+                          <p className="text-amber-900/80 mt-0.5">
+                            Você pode continuar enviando seu relato para reforçar que o problema ainda
+                            não foi resolvido — o sistema destacará esse histórico no mural.
+                          </p>
+                        </div>
                       </div>
-                    ))}
-                    {selectedFiles.length < 2 && (
-                      <label className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-[#0F2942] px-3.5 py-2 text-xs font-bold text-slate-700 cursor-pointer">
-                        <Upload className="h-3.5 w-3.5" />
-                        Adicionar Foto ({selectedFiles.length}/2)
-                        <input
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          className="hidden"
-                          onChange={(e) => {
-                            handleFileChange(e.target.files)
-                            e.target.value = ''
-                          }}
-                        />
-                      </label>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-slate-400">
-                    Privacidade automática: as fotos são comprimidas no seu aparelho e têm dados EXIF/GPS removidos antes do envio. Evite fotografar rostos ou placas.
-                  </p>
-                </div>
-
-                {/* Anonymous vs Identified Toggle */}
-                <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 space-y-2.5">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isAnonymous}
-                      onChange={(e) => setIsAnonymous(e.target.checked)}
-                      className="h-4 w-4 rounded accent-emerald-600"
-                    />
-                    <Shield className="h-3.5 w-3.5 text-emerald-700" />
-                    Enviar de forma 100% anônima
-                  </label>
-                  {!isAnonymous && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                      <input
-                        type="text"
-                        value={reporterName}
-                        onChange={(e) => setReporterName(e.target.value)}
-                        placeholder="Seu nome (oculto do público)"
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={reporterPhone}
-                        onChange={(e) => setReporterPhone(e.target.value)}
-                        placeholder="WhatsApp p/ retorno (oculto)"
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                      />
+                      <div className="space-y-1.5">
+                        {liveChamberMatches.map((m) => (
+                          <div
+                            key={m.id}
+                            className="rounded-xl bg-white border border-amber-200/80 px-3 py-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <span className="font-bold text-[#0F2942]">
+                                {m.proposition_type} nº {m.number}/{m.year} ({m.author_name})
+                              </span>
+                              <span className="text-[10px] font-bold text-amber-800">
+                                {formatDateBR(m.presentation_date)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{m.summary}</p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
-                </div>
 
+                  {/* Up to 2 Photos */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Fotos do local (opcional — até 2 imagens)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex items-center gap-2"
+                        >
+                          <Camera className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="max-w-[160px] truncate">{f.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-600 hover:text-rose-800"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {selectedFiles.length < 2 && (
+                        <label className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-[#0F2942] px-4 py-2.5 text-xs font-bold text-slate-700 cursor-pointer">
+                          <Upload className="h-4 w-4" />
+                          Adicionar Foto ({selectedFiles.length}/2)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              handleFileChange(e.target.files)
+                              e.target.value = ''
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Privacidade automática: as fotos são comprimidas no seu aparelho e têm dados
+                      EXIF/GPS removidos antes do envio. Evite fotografar rostos ou placas.
+                    </p>
+                  </div>
+
+                  {/* Anonymous vs Identified Toggle */}
+                  <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isAnonymous}
+                        onChange={(e) => setIsAnonymous(e.target.checked)}
+                        className="h-4 w-4 rounded accent-emerald-600"
+                      />
+                      <Shield className="h-4 w-4 text-emerald-700" />
+                      Enviar de forma 100% anônima
+                    </label>
+                    {!isAnonymous && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <input
+                          type="text"
+                          value={reporterName}
+                          onChange={(e) => setReporterName(e.target.value)}
+                          placeholder="Seu nome (oculto do público)"
+                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={reporterPhone}
+                          onChange={(e) => setReporterPhone(e.target.value)}
+                          placeholder="WhatsApp p/ retorno (oculto)"
+                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* Sticky Bottom Submit Bar */}
+          {!createdProtocol && (
+            <div className="sticky bottom-0 border-t border-slate-200 bg-white px-4 sm:px-6 py-3.5">
+              <div className="mx-auto max-w-3xl w-full flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
                 <button
                   type="submit"
+                  form="voz-da-rua-form"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-sm font-extrabold text-white disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-6 py-2.5 text-sm font-extrabold text-white disabled:opacity-60"
                 >
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
                   {submitting ? 'Enviando relato...' : 'Enviar Relato e Gerar Protocolo'}
                 </button>
-              </form>
-            )}
-          </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
