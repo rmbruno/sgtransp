@@ -130,6 +130,23 @@ export function SessionsPage() {
     return absences.filter((a) => a.session_id === latestSession.id)
   }, [latestSession, absences])
 
+  const emptiestSessions = useMemo(() => {
+    const bySession = new Map<string, { session: Session; count: number; withDiaria: number }>()
+    for (const s of filteredSessions) {
+      const sAbs = absences.filter((a) => a.session_id === s.id)
+      if (sAbs.length >= 2) {
+        bySession.set(s.id, {
+          session: s,
+          count: sAbs.length,
+          withDiaria: sAbs.filter((a) => Boolean(a.matched_diaria_id)).length,
+        })
+      }
+    }
+    return Array.from(bySession.values())
+      .sort((a, b) => b.count - a.count || b.session.session_date.localeCompare(a.session.session_date))
+      .slice(0, 4)
+  }, [filteredSessions, absences])
+
   const rankingByCouncilor = useMemo(() => {
     const map = new Map<
       string,
@@ -332,6 +349,49 @@ export function SessionsPage() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {/* Raio-X Plenário Esvaziado + Transparência das Justificativas */}
+      {!loading && emptiestSessions.length > 0 && (
+        <section className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-amber-950">
+                Raio-X “Plenário Esvaziado” ({year === 'TODOS' ? '2024–2026' : year})
+              </h2>
+              <p className="text-[11px] text-amber-900/80">
+                Sessões com maior número de ausências simultâneas • Transparência das justificativas:{' '}
+                <strong>{100 - kpis.genericPct}% com motivo detalhado</strong> ({kpis.genericPct}% genéricas).
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {emptiestSessions.map((item) => (
+              <button
+                key={item.session.id}
+                type="button"
+                onClick={() => {
+                  setViewTab('sessoes')
+                  setExpandedSessionId(item.session.id)
+                }}
+                className="text-left rounded-xl bg-white border border-amber-200/80 hover:border-amber-400 p-3 transition-colors text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#0F2942]">
+                    {formatDateBR(item.session.session_date)}
+                  </span>
+                  <span className="rounded-full bg-rose-100 text-rose-800 px-2 py-0.5 text-[10px] font-extrabold">
+                    {item.count} faltas
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1 truncate">
+                  Sessão {item.session.session_number}
+                  {item.withDiaria > 0 ? ` • ${item.withDiaria} c/ diária` : ''}
+                </p>
+              </button>
+            ))}
+          </div>
         </section>
       )}
 

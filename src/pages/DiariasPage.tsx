@@ -23,6 +23,7 @@ function getDiariaDisplayName(d: Diaria): string {
 
 export function DiariasPage() {
   const [diarias, setDiarias] = useState<Diaria[]>([])
+  const [propsLite, setPropsLite] = useState<{ councilor_id: string | null; presentation_date: string | null; category: string }[]>([])
   const [year, setYear] = useState<string>('TODOS')
   const [month, setMonth] = useState<string>('TODOS')
   const [beneficiaryType, setBeneficiaryType] = useState<string>('TODOS')
@@ -34,15 +35,14 @@ export function DiariasPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    supabase
-      .from('diarias')
-      .select('*')
-      .order('departure_date', { ascending: false })
-      .limit(1500)
-      .then(({ data }) => {
-        setDiarias((data as Diaria[]) || [])
-        setLoading(false)
-      })
+    Promise.all([
+      supabase.from('diarias').select('*').order('departure_date', { ascending: false }).limit(1500),
+      supabase.from('propositions').select('councilor_id, presentation_date, category').in('category', ['normativa', 'fiscalizacao']).limit(1000),
+    ]).then(([dRes, pRes]) => {
+      setDiarias((dRes.data as Diaria[]) || [])
+      setPropsLite((pRes.data as { councilor_id: string | null; presentation_date: string | null; category: string }[]) || [])
+      setLoading(false)
+    })
   }, [])
 
   const years = useMemo(() => {
@@ -86,6 +86,55 @@ export function DiariasPage() {
     const withReturn = filtered.filter((d) => Number(d.amount_returned) > 0).length
     return { paid, returned, net, withReturn }
   }, [filtered])
+
+  const councilorDiariaAudit = useMemo(() => {
+    const byC = new Map<
+      string,
+      { name: string; councilorId: string; paid: number; returned: number; trips: number; postTripProps: number }
+    >()
+    for (const d of filtered) {
+      if (!d.councilor_id) continue
+      const cur = byC.get(d.councilor_id) || {
+        name: d.beneficiary_name,
+        councilorId: d.councilor_id,
+        paid: 0,
+        returned: 0,
+        trips: 0,
+        postTripProps: 0,
+      }
+      cur.paid += Number(d.amount_paid || 0)
+      cur.returned += Number(d.amount_returned || 0)
+      cur.trips++
+      byC.set(d.councilor_id, cur)
+    }
+
+    // Cross-reference: propositions (normativa/fiscalizacao) filed within 30 days after a trip
+    for (const entry of byC.values()) {
+      const tripDates = filtered
+        .filter((d) => d.councilor_id === entry.councilorId && d.departure_date)
+        .map((d) => new Date(`${d.departure_date}T12:00:00`).getTime())
+      const cProps = propsLite.filter((p) => p.councilor_id === entry.councilorId && p.presentation_date)
+      const matched = new Set<string>()
+      for (const p of cProps) {
+        const pt = new Date(`${p.presentation_date}T12:00:00`).getTime()
+        if (tripDates.some((tt) => pt >= tt && pt - tt <= 30 * 24 * 60 * 60 * 1000)) {
+          matched.add(`${p.presentation_date}-${p.category}-${matched.size}`)
+        }
+      }
+      entry.postTripProps = matched.size
+    }
+
+    const list = Array.from(byC.values()).filter((x) => x.paid > 0)
+    const topReturners = [...list]
+      .filter((x) => x.returned > 0)
+      .sort((a, b) => b.returned / b.paid - a.returned / a.paid)
+      .slice(0, 4)
+    const zeroReturners = [...list]
+      .filter((x) => x.returned === 0)
+      .sort((a, b) => b.paid - a.paid)
+      .slice(0, 4)
+    return { topReturners, zeroReturners }
+  }, [filtered, propsLite])
 
   const topBeneficiaries = useMemo(() => {
     const map = new Map<string, { name: string; liquido: number; devolvido: number }>()
@@ -352,6 +401,66 @@ export function DiariasPage() {
                 <Bar dataKey="devolvido" name="Devolvido" fill="#10b981" radius={[0, 5, 5, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Cruzamento: Quem Mais Devolve vs. Nunca Devolve + Produção Pós-Viagem */}
+      {!loading && (councilorDiariaAudit.topReturners.length > 0 || councilorDiariaAudit.zeroReturners.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2.5">
+            <div>
+              <h2 className="text-sm font-extrabold text-emerald-950">
+                Maior Taxa de Devolução de Diárias (Vereadores)
+              </h2>
+              <p className="text-[11px] text-emerald-900/80">
+                Quem mais devolveu saldo proporcionalmente + projetos/fiscalização protocolados em até 30 dias após viagens
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              {councilorDiariaAudit.topReturners.map((c) => {
+                const pct = Math.round((c.returned / c.paid) * 100)
+                return (
+                  <div key={c.councilorId} className="rounded-xl bg-white border border-emerald-200/70 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{c.name}</p>
+                      <p className="text-[10px] text-slate-500">
+                        {c.trips} viagens • Devolvido: <strong className="text-emerald-700">{formatBRL(c.returned)}</strong> • Pós-viagem (30d): <strong>{c.postTripProps} ações</strong>
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-emerald-600 text-white px-2.5 py-0.5 text-[11px] font-extrabold shrink-0">
+                      {pct}%
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-2.5">
+            <div>
+              <h2 className="text-sm font-extrabold text-amber-950">
+                0% de Devolução no Recorte (Maiores Valores)
+              </h2>
+              <p className="text-[11px] text-amber-900/80">
+                Vereadores que utilizaram 100% do valor recebido em diárias no período + entregas em até 30 dias pós-viagem
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              {councilorDiariaAudit.zeroReturners.map((c) => (
+                <div key={c.councilorId} className="rounded-xl bg-white border border-amber-200/70 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 truncate">{c.name}</p>
+                    <p className="text-[10px] text-slate-500">
+                      {c.trips} viagens • Pós-viagem (30d): <strong>{c.postTripProps} projetos/fisc.</strong>
+                    </p>
+                  </div>
+                  <span className="font-extrabold text-amber-900 shrink-0">
+                    {formatBRL(c.paid)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

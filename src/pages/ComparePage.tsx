@@ -9,6 +9,12 @@ import {
   Radar,
   Legend,
   Tooltip,
+  ScatterChart,
+  Scatter,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ReferenceLine,
 } from 'recharts'
 import {
   Scale,
@@ -253,6 +259,23 @@ export function ComparePage() {
       .map((id) => computedList.find((c) => c.councilor.id === id) || null)
       .filter(Boolean) as ComputedCouncilor[]
   }, [selectedIds, computedList])
+
+  const scatterData = useMemo(() => {
+    const active = computedList.filter((c) => c.councilor.status === 'em_exercicio')
+    return active.map((c) => ({
+      name: c.councilor.parliamentary_name,
+      party: c.councilor.party,
+      custoMensal: Math.round(c.realTeamMonthlyGross + c.diariasNet / 12),
+      leis: c.normative,
+      homenagens: c.honor,
+      realWorkPct: c.realWorkPct,
+    }))
+  }, [computedList])
+
+  const avgScatterCost = useMemo(() => {
+    if (scatterData.length === 0) return 0
+    return Math.round(scatterData.reduce((a, b) => a + b.custoMensal, 0) / scatterData.length)
+  }, [scatterData])
 
   const radarData = useMemo(() => {
     if (selected.length === 0) return []
@@ -733,6 +756,76 @@ export function ComparePage() {
                 </table>
               </div>
             </div>
+
+            {/* Quadrante "Custo × Entrega Real" (Todos os 15 Vereadores em Exercício) */}
+            {scatterData.length > 0 && (
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 space-y-4">
+                <div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    Quadrante Custo × Entrega Real (15 Vereadores em Exercício)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Cruza o <strong>custo mensal real da equipe + diárias/mês</strong> (eixo horizontal)
+                    com a quantidade de <strong>Projetos de Lei reais</strong> (eixo vertical). Quem
+                    está no topo à esquerda entrega mais gastando menos.
+                  </p>
+                </div>
+                <div className="h-72 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart margin={{ top: 12, right: 16, bottom: 8, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        type="number"
+                        dataKey="custoMensal"
+                        name="Custo Mensal"
+                        tick={{ fontSize: 11 }}
+                        tickFormatter={(v) => `R$${Math.round(Number(v) / 1000)}k`}
+                      />
+                      <YAxis type="number" dataKey="leis" name="Projetos de Lei" tick={{ fontSize: 11 }} />
+                      <ReferenceLine x={avgScatterCost} stroke="#94a3b8" strokeDasharray="4 4" />
+                      <ReferenceLine y={chamberAvg.normative} stroke="#94a3b8" strokeDasharray="4 4" />
+                      <Tooltip
+                        cursor={{ strokeDasharray: '3 3' }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null
+                          const d = payload[0].payload
+                          return (
+                            <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-xs space-y-1">
+                              <p className="font-extrabold text-[#0F2942]">
+                                {d.name} ({d.party})
+                              </p>
+                              <p className="text-slate-700">
+                                Custo mensal (equipe + diárias/mês):{' '}
+                                <strong>{formatBRL(d.custoMensal)}</strong>
+                              </p>
+                              <p className="text-emerald-700 font-bold">
+                                Projetos de Lei: {d.leis} ({d.realWorkPct}% atuação prática)
+                              </p>
+                              <p className="text-slate-500">Homenagens: {d.homenagens}</p>
+                            </div>
+                          )
+                        }}
+                      />
+                      <Scatter name="Vereadores" data={scatterData} fill="#059669" />
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-emerald-900">
+                    <strong>Topo Esquerda:</strong> Alta Eficiência
+                  </div>
+                  <div className="rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1.5 text-sky-900">
+                    <strong>Topo Direita:</strong> Alta Entrega / Maior Estrutura
+                  </div>
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-slate-700">
+                    <strong>Base Esquerda:</strong> Baixo Custo / Poucos PLs
+                  </div>
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-rose-900">
+                    <strong>Base Direita:</strong> Alto Custo / Poucos PLs
+                  </div>
+                </div>
+              </section>
+            )}
           </>
         )
       )}

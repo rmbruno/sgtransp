@@ -115,6 +115,42 @@ export function PurchasesPage() {
       .slice(0, 3)
   }, [filtered, kpis.committed])
 
+  const recurrentSuppliers = useMemo(() => {
+    const bySup = new Map<string, { name: string; years: Set<number>; total: number; dispensaCount: number }>()
+    for (const p of purchases) {
+      const cur = bySup.get(p.supplier_name) || {
+        name: p.supplier_name,
+        years: new Set<number>(),
+        total: 0,
+        dispensaCount: 0,
+      }
+      cur.years.add(p.year)
+      cur.total += Number(p.amount_committed || 0)
+      if (p.modality === 'dispensa' || p.modality === 'inexigibilidade') cur.dispensaCount++
+      bySup.set(p.supplier_name, cur)
+    }
+    return Array.from(bySup.values())
+      .filter((s) => s.years.size >= 2)
+      .sort((a, b) => b.years.size - a.years.size || b.total - a.total)
+      .slice(0, 6)
+  }, [purchases])
+
+  const seasonalityStats = useMemo(() => {
+    const byMonth = Array.from({ length: 12 }, (_, idx) => {
+      const m = idx + 1
+      const total = filtered
+        .filter((p) => p.month === m)
+        .reduce((a, b) => a + Number(b.amount_committed || 0), 0)
+      return { mes: MONTHS_PT[idx]?.short || `M${m}`, total: Math.round(total), month: m }
+    })
+    const janOct = byMonth.filter((x) => x.month <= 10 && x.total > 0)
+    const novDec = byMonth.filter((x) => x.month >= 11 && x.total > 0)
+    const avgJanOct = janOct.length > 0 ? janOct.reduce((a, b) => a + b.total, 0) / janOct.length : 0
+    const avgNovDec = novDec.length > 0 ? novDec.reduce((a, b) => a + b.total, 0) / novDec.length : 0
+    const spikePct = avgJanOct > 0 && avgNovDec > 0 ? Math.round(((avgNovDec - avgJanOct) / avgJanOct) * 100) : null
+    return { byMonth, avgJanOct, avgNovDec, spikePct }
+  }, [filtered])
+
   const topSuppliers = useMemo(() => {
     const map = new Map<string, { name: string; empenhado: number; pago: number }>()
     for (const p of filtered) {
@@ -345,6 +381,82 @@ export function PurchasesPage() {
                 <Bar dataKey="pago" name="Pago" fill="#10b981" radius={[0, 5, 5, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Efeito Dezembro (Sazonalidade) & Fornecedores Recorrentes (2+ anos) */}
+      {!loading && (seasonalityStats.byMonth.some((m) => m.total > 0) || recurrentSuppliers.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Sazonalidade de Compras (“Efeito Dezembro”)
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Compara o ritmo de empenhos de Jan–Out contra Nov–Dez
+                </p>
+              </div>
+              {seasonalityStats.spikePct !== null && (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
+                    seasonalityStats.spikePct > 25
+                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  Nov–Dez: {seasonalityStats.spikePct > 0 ? `+${seasonalityStats.spikePct}%` : `${seasonalityStats.spikePct}%`}
+                </span>
+              )}
+            </div>
+            <div className="h-44">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={seasonalityStats.byMonth}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="mes" tick={{ fontSize: 10 }} />
+                  <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => `R$${Math.round(Number(v) / 1000)}k`} />
+                  <Tooltip formatter={(v) => formatBRL(Number(v))} />
+                  <Bar dataKey="total" name="Empenhado" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 space-y-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Fornecedores Recorrentes (2+ anos seguidos)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Empresas contratadas em múltiplos exercícios (2024–2026) — toque para filtrar
+              </p>
+            </div>
+            {recurrentSuppliers.length === 0 ? (
+              <p className="text-xs text-slate-500">Nenhum fornecedor recorrente em múltiplos anos.</p>
+            ) : (
+              <div className="space-y-2">
+                {recurrentSuppliers.map((s) => (
+                  <button
+                    key={s.name}
+                    type="button"
+                    onClick={() => setSearch(s.name)}
+                    className="w-full text-left rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/70 px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{s.name}</p>
+                      <p className="text-[10px] text-slate-500">
+                        Anos: {Array.from(s.years).sort().join(', ')}
+                        {s.dispensaCount > 0 ? ` • ${s.dispensaCount} dispensa(s)` : ''}
+                      </p>
+                    </div>
+                    <span className="font-extrabold text-[#0F2942] shrink-0">
+                      {formatBRL(s.total)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

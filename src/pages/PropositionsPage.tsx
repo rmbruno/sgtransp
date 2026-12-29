@@ -38,6 +38,7 @@ export function PropositionsPage() {
   const [councilorId, setCouncilorId] = useState('TODOS')
   const [sortBy, setSortBy] = useState<'recentes' | 'relevancia' | 'votos'>('recentes')
   const [showFilters, setShowFilters] = useState(false)
+  const [showNeighborhoodBoard, setShowNeighborhoodBoard] = useState(false)
   const [visibleCount, setVisibleCount] = useState(40)
   const [loading, setLoading] = useState(true)
 
@@ -178,6 +179,21 @@ export function PropositionsPage() {
     councilors.forEach((c) => m.set(c.id, c))
     return m
   }, [councilors])
+
+  const neighborhoodLeaderboard = useMemo(() => {
+    if (neighborhood === 'TODOS') return []
+    const byAuthor = new Map<string, { name: string; slug: string | null; total: number; normative: number }>()
+    for (const p of propositions) {
+      if (p.neighborhood !== neighborhood) continue
+      const c = p.councilor_id ? councilorMap.get(p.councilor_id) : null
+      const key = c?.parliamentary_name || p.author_name
+      const cur = byAuthor.get(key) || { name: key, slug: c?.slug || null, total: 0, normative: 0 }
+      cur.total++
+      if (p.category === 'normativa') cur.normative++
+      byAuthor.set(key, cur)
+    }
+    return Array.from(byAuthor.values()).sort((a, b) => b.total - a.total)
+  }, [propositions, neighborhood, councilorMap])
 
   function exportCSV() {
     const headers = ['Tipo', 'Numero', 'Ano', 'Relevancia', 'Tema', 'Bolso', 'Bairro', 'Autor', 'Status', 'Ementa']
@@ -381,6 +397,88 @@ export function PropositionsPage() {
           </div>
         )}
       </div>
+
+      {/* Placar "Quem Lembra do Seu Bairro?" */}
+      {!loading && neighborhoods.length > 0 && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 mb-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-emerald-600" />
+                Quem Lembra do Seu Bairro?
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Toque num bairro para ver quantas propostas ele recebeu e quais vereadores atuaram lá.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowNeighborhoodBoard((v) => !v)}
+              className="text-xs font-bold text-[#0F2942] hover:underline"
+            >
+              {showNeighborhoodBoard ? 'Ocultar bairros' : `Ver ${neighborhoods.length} bairros`}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(showNeighborhoodBoard ? neighborhoods : neighborhoods.slice(0, 8)).map(([name, total]) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => {
+                  setNeighborhood(neighborhood === name ? 'TODOS' : name)
+                  setQuickMode('TODOS')
+                }}
+                className={`rounded-full px-3 py-1 text-[11px] font-bold shrink-0 border transition-colors ${
+                  neighborhood === name
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {name} ({total})
+              </button>
+            ))}
+          </div>
+
+          {neighborhood !== 'TODOS' && neighborhoodLeaderboard.length > 0 && (
+            <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/80 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold text-emerald-950">
+                  Vereadores que citaram {neighborhood}:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNeighborhood('TODOS')}
+                  className="text-[11px] font-bold text-rose-700 hover:underline"
+                >
+                  Limpar bairro
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {neighborhoodLeaderboard.slice(0, 8).map((a) =>
+                  a.slug ? (
+                    <Link
+                      key={a.name}
+                      to={`/vereadores/${a.slug}`}
+                      className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-slate-800 hover:border-[#0F2942]"
+                    >
+                      {a.name}: <span className="text-emerald-700">{a.total}x</span>
+                      {a.normative > 0 ? ` (${a.normative} PL)` : ''}
+                    </Link>
+                  ) : (
+                    <span
+                      key={a.name}
+                      className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                    >
+                      {a.name}: {a.total}x
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Results Summary Bar */}
       {!loading && (

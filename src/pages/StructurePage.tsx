@@ -192,6 +192,42 @@ export function StructurePage() {
       .sort((a, b) => b.monthlyGross - a.monthlyGross)
   }, [staff])
 
+  const cabinetProjectionHighlight = useMemo(() => {
+    const active = councilors.filter((c) => c.status === 'em_exercicio')
+    const list = active
+      .map((c) => {
+        const direct = staff.filter(
+          (s) => s.councilor_id === c.id && (!s.assignment_type || s.assignment_type === 'gabinete')
+        )
+        const monthly = direct.reduce((a, b) => a + Number(b.gross_salary || 0), 0)
+        const annualProjected = monthly * 13.33 + (diariasByCouncilor.get(c.id) || 0)
+        return { councilor: c, directCount: direct.length, monthly, annualProjected }
+      })
+      .filter((x) => x.monthly > 0)
+      .sort((a, b) => b.annualProjected - a.annualProjected)
+    return {
+      highest: list[0] || null,
+      lowest: list[list.length - 1] || null,
+    }
+  }, [councilors, staff, diariasByCouncilor])
+
+  const buildingComparison = useMemo(() => {
+    const centenario = sectorGroups
+      .filter((g) => !g.isAnexo)
+      .reduce((a, b) => a + b.monthlyGross, 0)
+    const anexo = sectorGroups
+      .filter((g) => g.isAnexo)
+      .reduce((a, b) => a + b.monthlyGross, 0)
+    const total = centenario + anexo
+    return {
+      centenario,
+      anexo,
+      total,
+      centenarioPct: total > 0 ? Math.round((centenario / total) * 100) : 0,
+      anexoPct: total > 0 ? Math.round((anexo / total) * 100) : 0,
+    }
+  }, [sectorGroups])
+
   const filteredSectorGroups = useMemo(() => {
     return sectorGroups.filter((g) => {
       if (sectorFilter === 'ANEXO') return g.isAnexo
@@ -573,6 +609,53 @@ export function StructurePage() {
       {tab === 'gabinetes' && (
         <div className="space-y-4">
           {/* Status Pills */}
+          {cabinetProjectionHighlight.highest && cabinetProjectionHighlight.lowest && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Link
+                to={`/vereadores/${cabinetProjectionHighlight.highest.councilor.slug}`}
+                className="rounded-2xl border border-amber-200 bg-amber-50/50 hover:border-amber-300 p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase text-amber-800">
+                    Maior Projeção Anual de Gabinete (Equipe × 13,33 + Diárias)
+                  </span>
+                  <p className="text-sm font-extrabold text-slate-900 truncate mt-0.5">
+                    {cabinetProjectionHighlight.highest.councilor.parliamentary_name} (
+                    {cabinetProjectionHighlight.highest.councilor.party})
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    {cabinetProjectionHighlight.highest.directCount} CCs •{' '}
+                    {formatBRL(cabinetProjectionHighlight.highest.monthly)}/mês
+                  </p>
+                </div>
+                <span className="text-sm font-extrabold text-amber-900 shrink-0">
+                  {formatBRL(cabinetProjectionHighlight.highest.annualProjected)}/ano
+                </span>
+              </Link>
+              <Link
+                to={`/vereadores/${cabinetProjectionHighlight.lowest.councilor.slug}`}
+                className="rounded-2xl border border-emerald-200 bg-emerald-50/50 hover:border-emerald-300 p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase text-emerald-800">
+                    Menor Projeção Anual de Gabinete (Equipe × 13,33 + Diárias)
+                  </span>
+                  <p className="text-sm font-extrabold text-slate-900 truncate mt-0.5">
+                    {cabinetProjectionHighlight.lowest.councilor.parliamentary_name} (
+                    {cabinetProjectionHighlight.lowest.councilor.party})
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    {cabinetProjectionHighlight.lowest.directCount} CCs •{' '}
+                    {formatBRL(cabinetProjectionHighlight.lowest.monthly)}/mês
+                  </p>
+                </div>
+                <span className="text-sm font-extrabold text-emerald-800 shrink-0">
+                  {formatBRL(cabinetProjectionHighlight.lowest.annualProjected)}/ano
+                </span>
+              </Link>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             <button
               type="button"
@@ -852,6 +935,31 @@ export function StructurePage() {
                 {formatBRL(sectorGroups.reduce((a, b) => a + b.monthlyGross, 0))}/mês
               </span>
             </div>
+
+            {buildingComparison.total > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-100">
+                  <div
+                    style={{ width: `${buildingComparison.centenarioPct}%` }}
+                    className="bg-[#0F2942] h-full"
+                  />
+                  <div
+                    style={{ width: `${buildingComparison.anexoPct}%` }}
+                    className="bg-sky-500 h-full"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-600">
+                    <strong className="text-[#0F2942]">Edifício Centenário:</strong>{' '}
+                    {formatBRL(buildingComparison.centenario)}/mês ({buildingComparison.centenarioPct}%)
+                  </span>
+                  <span className="text-slate-600">
+                    <strong className="text-sky-700">Prédio Anexo:</strong>{' '}
+                    {formatBRL(buildingComparison.anexo)}/mês ({buildingComparison.anexoPct}%)
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
