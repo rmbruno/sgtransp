@@ -15,7 +15,9 @@ import {
   RefreshCw,
   CalendarCheck,
   Sparkles,
+  Megaphone,
 } from 'lucide-react'
+import { AdminVozDaRuaTab } from '../components/AdminVozDaRuaTab'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import {
@@ -45,7 +47,7 @@ export function AdminPage() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const [tab, setTab] = useState<'autonomo' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
+  const [tab, setTab] = useState<'autonomo' | 'voz_da_rua' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
   const [syncYears, setSyncYears] = useState<number[]>([2024, 2025, 2026])
   const [syncingAuto, setSyncingAuto] = useState(false)
 
@@ -1014,6 +1016,7 @@ export function AdminPage() {
       <div className="flex items-center gap-2 border-b border-slate-200 mb-6 overflow-x-auto">
         {[
           { id: 'autonomo', label: 'Sincronização Autônoma', icon: RefreshCw },
+          { id: 'voz_da_rua', label: 'Voz da Rua (Moderação)', icon: Megaphone },
           { id: 'sessoes', label: 'Sessões & Presenças', icon: CalendarCheck },
           { id: 'ia', label: 'IA NVIDIA (40 RPM)', icon: Sparkles },
           { id: 'importar', label: 'Importar CSV (Backup)', icon: Upload },
@@ -1121,6 +1124,8 @@ export function AdminPage() {
           </div>
         </div>
       )}
+
+      {tab === 'voz_da_rua' && <AdminVozDaRuaTab councilors={councilors} />}
 
       {tab === 'sessoes' && (
         <div className="space-y-6">

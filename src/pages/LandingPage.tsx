@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Sparkles,
   Wallet,
+  Megaphone,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { CouncilorStats, Proposition } from '../types/database'
@@ -251,6 +252,13 @@ export function LandingPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
+            {
+              to: '/voz-da-rua',
+              title: 'Voz da Rua',
+              desc: 'Relate problemas do seu bairro com foto, protocolo e prazo.',
+              icon: Megaphone,
+              tone: 'bg-rose-50 text-rose-700',
+            },
             {
               to: '/diarias',
               title: 'Radar de Diárias',

@@ -280,3 +280,42 @@ export interface SystemSetting {
   description: string | null
   updated_at: string
 }
+
+export interface CivicReport {
+  id: string
+  protocol: string
+  category: string
+  severity: 'critica' | 'alta' | 'moderada' | 'baixa'
+  sla_days: number
+  neighborhood: string
+  address_reference: string
+  description: string
+  photo_urls: string[]
+  photo_after_url: string | null
+  is_anonymous: boolean
+  status: 'recebido' | 'publicado' | 'encaminhado' | 'em_execucao' | 'resolvido' | 'arquivado'
+  is_approved: boolean
+  confirmations_count: number
+  linked_councilor_id: string | null
+  linked_proposition_id: string | null
+  resolution_note: string | null
+  resolved_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CivicReportContact {
+  id: string
+  report_id: string
+  reporter_name: string | null
+  reporter_phone: string | null
+  reporter_email: string | null
+}
+
+export interface CivicReportEvent {
+  id: string
+  report_id: string
+  status: string
+  note: string
+  created_at: string
+}

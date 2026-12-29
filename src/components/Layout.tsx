@@ -16,6 +16,7 @@ import {
   Scale,
   MoreHorizontal,
   Coins,
+  Megaphone,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { CivicAssistantWidget } from './CivicAssistantWidget'
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { to: '/folha', label: 'Folha', icon: Banknote },
   { to: '/estrutura', label: 'Comissões', icon: Building2 },
   { to: '/quanto-custa', label: 'Quanto Custa', icon: Coins },
+  { to: '/voz-da-rua', label: 'Voz da Rua', icon: Megaphone },
   { to: '/comparar', label: 'Comparar', icon: Scale },
 ]
 

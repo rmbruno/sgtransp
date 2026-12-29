@@ -14,6 +14,7 @@ import { PurchasesPage } from './pages/PurchasesPage'
 import { SessionsPage } from './pages/SessionsPage'
 import { ComparePage } from './pages/ComparePage'
 import { CostPerCitizenPage } from './pages/CostPerCitizenPage'
+import { VozDaRuaPage } from './pages/VozDaRuaPage'
 import { AdminPage } from './pages/AdminPage'
 
 export default function App() {
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="/estrutura" element={<StructurePage />} />
             <Route path="/comparar" element={<ComparePage />} />
             <Route path="/quanto-custa" element={<CostPerCitizenPage />} />
+            <Route path="/voz-da-rua" element={<VozDaRuaPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
