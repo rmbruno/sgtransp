@@ -320,3 +320,69 @@ export interface CivicReportEvent {
   note: string
   created_at: string
 }
+
+export interface DuodecimoLegalRef {
+  norm: string
+  summary: string
+}
+
+export interface DuodecimoCycle {
+  id: string
+  year: number
+  prior_year_tax_revenue: number
+  prior_year_union_transfers: number
+  prior_year_state_transfers: number
+  art29a_base_revenue: number
+  art29a_ceiling_7pct: number
+  tcers_last_month: number
+  budget_initial: number
+  budget_supplemented: number
+  budget_reduced: number
+  budget_current: number
+  expense_committed: number
+  expense_liquidated: number
+  expense_paid: number
+  payroll_total_31: number
+  payroll_patronal_319013: number
+  payroll_net_70_base: number
+  payroll_supplemented: number
+  investments_initial: number
+  investments_reduced: number
+  investments_committed: number
+  reallocation_notes: string | null
+  duodecimo_transferred: number | null
+  amount_returned_total: number | null
+  amount_returned_yearend: number | null
+  return_status: 'oficial_publicado' | 'aguardando_encerramento' | 'estimado_tcers'
+  return_date: string | null
+  return_deadline: string | null
+  return_oficio: string | null
+  political_suggestion: string | null
+  legal_references: DuodecimoLegalRef[]
+  official_source_url: string | null
+  notes: string | null
+  synced_at: string | null
+  updated_at: string
+}
+
+export interface DuodecimoTrace {
+  id: string
+  cycle_year: number
+  step_status: 'aguardando_lei' | 'credito_aberto' | 'empenhado' | 'liquidado' | 'pago'
+  title: string
+  credit_law_number: string | null
+  credit_law_date: string | null
+  credit_type: 'especial' | 'suplementar' | 'dotacao_loa' | 'caixa_unico' | null
+  credit_amount: number | null
+  empenho_number: string | null
+  empenho_date: string | null
+  supplier_name: string | null
+  amount_committed: number | null
+  amount_liquidated: number | null
+  amount_paid: number | null
+  matched_suggestion: boolean | null
+  destination_summary: string | null
+  source_url: string | null
+  created_at: string
+  updated_at: string
+}

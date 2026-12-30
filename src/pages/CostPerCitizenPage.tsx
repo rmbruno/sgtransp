@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ResponsiveContainer,
   BarChart,
@@ -24,9 +24,11 @@ import {
   Info,
   CalendarCheck,
   TrendingUp,
+  Landmark,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { StatCard } from '../components/StatCard'
+import { DuodecimoTab } from '../components/DuodecimoTab'
 import { formatBRL, formatNumber, MONTHS_PT } from '../lib/format'
 
 // IBGE Censo 2022 - São Gabriel (RS)
@@ -68,6 +70,16 @@ interface SessionRow {
 }
 
 export function CostPerCitizenPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('aba') === 'duodecimo' ? 'duodecimo' : 'custo'
+  const setActiveTab = (next: 'custo' | 'duodecimo') => {
+    if (next === 'duodecimo') {
+      setSearchParams({ aba: 'duodecimo' }, { replace: true })
+    } else {
+      setSearchParams({}, { replace: true })
+    }
+  }
+
   const [payroll, setPayroll] = useState<PayrollRow[]>([])
   const [purchases, setPurchases] = useState<PurchaseRow[]>([])
   const [diarias, setDiarias] = useState<DiariaRow[]>([])
@@ -287,47 +299,88 @@ export function CostPerCitizenPage() {
             Seu Dinheiro na Câmara • Base IBGE ({formatNumber(SG_POPULATION)} hab.)
           </span>
           <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
-            Quanto Custa a Câmara de São Gabriel?
+            {activeTab === 'duodecimo'
+              ? 'Para Onde Foi o Dinheiro Devolvido?'
+              : 'Quanto Custa a Câmara de São Gabriel?'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Todos os gastos públicos consolidados (folha, assessores, contratos e diárias) divididos
-            por cada morador.
+            {activeTab === 'duodecimo'
+              ? 'Duodécimo, devoluções de sobra, testes constitucionais (7% e 70%) e rastreio ponta a ponta sem juridiquês.'
+              : 'Todos os gastos públicos consolidados (folha, assessores, contratos e diárias) divididos por cada morador.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(['2026', '2025', '2024', '2023', '2022', '2021', 'LEG19', 'LEG18', 'TODOS'] as const).map((y) => (
-              <button
-                key={y}
-                type="button"
-                onClick={() => setYear(y)}
-                className={`rounded-full px-3 py-1.5 text-xs font-bold shrink-0 transition-colors ${
-                  year === y
-                    ? 'bg-[#0F2942] text-white'
-                    : 'bg-white border border-slate-200 text-slate-600'
-                }`}
-              >
-                {y === 'TODOS'
-                  ? '2021–2026'
-                  : y === 'LEG19'
-                    ? '19ª Leg.'
-                    : y === 'LEG18'
-                      ? '18ª Leg.'
-                      : y}
-              </button>
-            ))}
+        {activeTab === 'custo' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['2026', '2025', '2024', '2023', '2022', '2021', 'LEG19', 'LEG18', 'TODOS'] as const).map((y) => (
+                <button
+                  key={y}
+                  type="button"
+                  onClick={() => setYear(y)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold shrink-0 transition-colors ${
+                    year === y
+                      ? 'bg-[#0F2942] text-white'
+                      : 'bg-white border border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {y === 'TODOS'
+                    ? '2021–2026'
+                    : y === 'LEG19'
+                      ? '19ª Leg.'
+                      : y === 'LEG18'
+                        ? '18ª Leg.'
+                        : y}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
+              {copied ? 'Copiado!' : 'WhatsApp'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleShareWhatsApp}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-            {copied ? 'Copiado!' : 'WhatsApp'}
-          </button>
-        </div>
+        )}
       </div>
+
+      {/* Primary Sub-Navigation Tabs */}
+      <div className="flex items-center gap-2 rounded-2xl bg-slate-100/90 p-1.5 border border-slate-200/80 overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          onClick={() => setActiveTab('custo')}
+          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold transition-all shrink-0 ${
+            activeTab === 'custo'
+              ? 'bg-[#0F2942] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Coins className="h-4 w-4" />
+          Quanto Custa por Morador
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('duodecimo')}
+          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold transition-all shrink-0 ${
+            activeTab === 'duodecimo'
+              ? 'bg-[#0F2942] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Landmark className="h-4 w-4" />
+          Duodécimo & Dinheiro Devolvido
+          <span className="rounded-full bg-amber-400 text-[#0F2942] px-1.5 py-0.5 text-[10px] font-black">
+            NOVO
+          </span>
+        </button>
+      </div>
+
+      {activeTab === 'duodecimo' ? (
+        <DuodecimoTab />
+      ) : (
+        <>
 
       {/* Hero Citizen Cost Banner */}
       <section className="rounded-3xl bg-[#0F2942] text-white p-5 sm:p-7 relative overflow-hidden">
@@ -572,6 +625,8 @@ export function CostPerCitizenPage() {
             </ResponsiveContainer>
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   )

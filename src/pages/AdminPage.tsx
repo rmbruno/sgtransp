@@ -16,8 +16,10 @@ import {
   CalendarCheck,
   Sparkles,
   Megaphone,
+  Landmark,
 } from 'lucide-react'
 import { AdminVozDaRuaTab } from '../components/AdminVozDaRuaTab'
+import { AdminDuodecimoTab } from '../components/AdminDuodecimoTab'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import {
@@ -47,7 +49,7 @@ export function AdminPage() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const [tab, setTab] = useState<'autonomo' | 'voz_da_rua' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
+  const [tab, setTab] = useState<'autonomo' | 'voz_da_rua' | 'duodecimo' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
   const [syncYears, setSyncYears] = useState<number[]>([2024, 2025, 2026])
   const [syncingAuto, setSyncingAuto] = useState(false)
 
@@ -1017,6 +1019,7 @@ export function AdminPage() {
         {[
           { id: 'autonomo', label: 'Sincronização Autônoma', icon: RefreshCw },
           { id: 'voz_da_rua', label: 'Voz da Rua (Moderação)', icon: Megaphone },
+          { id: 'duodecimo', label: 'Duodécimo & Devoluções', icon: Landmark },
           { id: 'sessoes', label: 'Sessões & Presenças', icon: CalendarCheck },
           { id: 'ia', label: 'IA NVIDIA (40 RPM)', icon: Sparkles },
           { id: 'importar', label: 'Importar CSV (Backup)', icon: Upload },
@@ -1040,6 +1043,8 @@ export function AdminPage() {
           </button>
         ))}
       </div>
+
+      {tab === 'duodecimo' && <AdminDuodecimoTab />}
 
       {tab === 'autonomo' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
