@@ -347,33 +347,32 @@ export function CostPerCitizenPage() {
       </div>
 
       {/* Primary Sub-Navigation Tabs */}
-      <div className="flex items-center gap-2 rounded-2xl bg-slate-100/90 p-1.5 border border-slate-200/80 overflow-x-auto no-scrollbar">
+      <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 rounded-2xl bg-slate-100/90 p-1 border border-slate-200/80">
         <button
           type="button"
           onClick={() => setActiveTab('custo')}
-          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold transition-all shrink-0 ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition-all ${
             activeTab === 'custo'
-              ? 'bg-[#0F2942] text-white shadow-sm'
+              ? 'bg-[#0F2942] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Coins className="h-4 w-4" />
-          Quanto Custa por Morador
+          <Coins className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span className="sm:hidden">Quanto Custa</span>
+          <span className="hidden sm:inline">Quanto Custa por Morador</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('duodecimo')}
-          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold transition-all shrink-0 ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition-all ${
             activeTab === 'duodecimo'
-              ? 'bg-[#0F2942] text-white shadow-sm'
+              ? 'bg-[#0F2942] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Landmark className="h-4 w-4" />
-          Duodécimo & Dinheiro Devolvido
-          <span className="rounded-full bg-amber-400 text-[#0F2942] px-1.5 py-0.5 text-[10px] font-black">
-            NOVO
-          </span>
+          <Landmark className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span className="sm:hidden">Duodécimo</span>
+          <span className="hidden sm:inline">Duodécimo & Dinheiro Devolvido</span>
         </button>
       </div>
 
