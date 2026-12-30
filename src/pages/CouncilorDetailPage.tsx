@@ -11,10 +11,12 @@ import {
   Building2,
   CalendarCheck,
   Sparkles,
+  Megaphone,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type {
   AttendanceWithDiaria,
+  CivicReport,
   CouncilorStats,
   Diaria,
   Proposition,
@@ -61,6 +63,7 @@ export function CouncilorDetailPage() {
   const [diarias, setDiarias] = useState<Diaria[]>([])
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [staff, setStaff] = useState<StaffRow[]>([])
+  const [civicReports, setCivicReports] = useState<Pick<CivicReport, 'id' | 'protocol' | 'category' | 'neighborhood' | 'address_reference' | 'status' | 'created_at'>[]>([])
   const [chamberPayroll, setChamberPayroll] = useState<{ year: number; employment_type: string; gross_salary: number }[]>([])
   const [aiBulletin, setAiBulletin] = useState<{
     ai_bulletin: string | null
@@ -87,7 +90,7 @@ export function CouncilorDetailPage() {
       setCouncilor(c)
 
       if (c) {
-        const [pRes, aRes, dRes, cmRes, stRes, payRes, bRes] = await Promise.all([
+        const [pRes, aRes, dRes, cmRes, stRes, payRes, bRes, crRes] = await Promise.all([
           supabase
             .from('propositions')
             .select('*')
@@ -122,6 +125,13 @@ export function CouncilorDetailPage() {
             .select('ai_bulletin, ai_focus_area, ai_strength, ai_attention_point')
             .eq('id', c.id)
             .maybeSingle(),
+          supabase
+            .from('civic_reports')
+            .select('id, protocol, category, neighborhood, address_reference, status, created_at')
+            .eq('is_approved', true)
+            .eq('linked_councilor_id', c.id)
+            .order('created_at', { ascending: false })
+            .limit(20),
         ])
 
         const pList = (pRes.data as Proposition[]) || []
@@ -131,6 +141,9 @@ export function CouncilorDetailPage() {
         setCommissions((cmRes.data as unknown as CommissionRow[]) || [])
         setStaff((stRes.data as StaffRow[]) || [])
         setChamberPayroll((payRes.data as { year: number; employment_type: string; gross_salary: number }[]) || [])
+        setCivicReports(
+          (crRes.data as Pick<CivicReport, 'id' | 'protocol' | 'category' | 'neighborhood' | 'address_reference' | 'status' | 'created_at'>[]) || []
+        )
         setAiBulletin(
           (bRes.data as {
             ai_bulletin: string | null
@@ -337,6 +350,49 @@ export function CouncilorDetailPage() {
           accent="amber"
         />
       </div>
+
+      {/* Voz da Rua: Civic Demands Linked to This Councilor */}
+      {civicReports.length > 0 && (
+        <section className="rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4 sm:p-5 mb-6 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-sky-900">
+              <Megaphone className="h-3.5 w-3.5" />
+              Voz da Rua: {civicReports.length}{' '}
+              {civicReports.length === 1 ? 'Demanda Acompanhada' : 'Demandas Acompanhadas'}
+            </span>
+            <Link to="/voz-da-rua" className="text-xs font-bold text-[#0F2942] hover:underline">
+              Abrir Voz da Rua →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {civicReports.slice(0, 4).map((cr) => (
+              <Link
+                key={cr.id}
+                to={`/voz-da-rua?protocolo=${encodeURIComponent(cr.protocol)}`}
+                className="rounded-xl bg-white border border-sky-200/80 hover:border-[#0F2942] px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 truncate">
+                    {cr.protocol} • {cr.category}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {cr.neighborhood} — {cr.address_reference}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                    cr.status === 'resolvido'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {cr.status === 'resolvido' ? 'Resolvido' : 'Em andamento'}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Impartial AI Mandate Bulletin */}
       {aiBulletin?.ai_bulletin && (

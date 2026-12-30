@@ -296,6 +296,7 @@ export interface CivicReport {
   status: 'recebido' | 'publicado' | 'encaminhado' | 'em_execucao' | 'resolvido' | 'arquivado'
   is_approved: boolean
   confirmations_count: number
+  resolution_flag_count?: number
   linked_councilor_id: string | null
   linked_proposition_id: string | null
   resolution_note: string | null

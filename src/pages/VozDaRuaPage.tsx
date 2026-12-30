@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Megaphone,
   Plus,
@@ -25,7 +25,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import type { CivicReport, Councilor, Proposition } from '../types/database'
+import type { CivicReport, CivicReportEvent, Councilor, Proposition } from '../types/database'
 import { formatDateBR, getOrCreateVoterHash, normalizeName } from '../lib/format'
 import { uploadCivicReportPhoto } from '../lib/imageUpload'
 import { StatCard } from '../components/StatCard'
@@ -199,8 +199,12 @@ function daysOpen(createdAt: string, resolvedAt?: string | null): number {
 }
 
 export function VozDaRuaPage() {
+  const [searchParams] = useSearchParams()
   const [reports, setReports] = useState<CivicReport[]>([])
+  const [eventsByReport, setEventsByReport] = useState<Map<string, CivicReportEvent[]>>(new Map())
+  const [expandedTimelineId, setExpandedTimelineId] = useState<string | null>(null)
   const [myConfirmations, setMyConfirmations] = useState<Set<string>>(new Set())
+  const [myResFlags, setMyResFlags] = useState<Set<string>>(new Set())
   const [councilors, setCouncilors] = useState<Pick<Councilor, 'id' | 'parliamentary_name' | 'slug' | 'party'>[]>([])
   const [propositions, setPropositions] = useState<PropMatchLite[]>([])
   const [loading, setLoading] = useState(true)
@@ -237,7 +241,7 @@ export function VozDaRuaPage() {
 
   async function loadData() {
     setLoading(true)
-    const [rRes, confRes, cRes, pRes] = await Promise.all([
+    const [rRes, confRes, flagRes, evRes, cRes, pRes] = await Promise.all([
       supabase
         .from('civic_reports')
         .select('*')
@@ -246,6 +250,8 @@ export function VozDaRuaPage() {
         .order('created_at', { ascending: false })
         .limit(200),
       supabase.from('civic_report_confirmations').select('report_id').eq('voter_hash', voterHash),
+      supabase.from('civic_report_resolution_flags').select('report_id').eq('voter_hash', voterHash),
+      supabase.from('civic_report_events').select('*').order('created_at', { ascending: true }).limit(1000),
       supabase.from('councilors').select('id, parliamentary_name, slug, party'),
       supabase
         .from('propositions')
@@ -257,6 +263,14 @@ export function VozDaRuaPage() {
     ])
     setReports((rRes.data as CivicReport[]) || [])
     setMyConfirmations(new Set((confRes.data || []).map((x: { report_id: string }) => x.report_id)))
+    setMyResFlags(new Set((flagRes.data || []).map((x: { report_id: string }) => x.report_id)))
+    const evMap = new Map<string, CivicReportEvent[]>()
+    for (const ev of (evRes.data as CivicReportEvent[]) || []) {
+      const list = evMap.get(ev.report_id) || []
+      list.push(ev)
+      evMap.set(ev.report_id, list)
+    }
+    setEventsByReport(evMap)
     setCouncilors((cRes.data as Pick<Councilor, 'id' | 'parliamentary_name' | 'slug' | 'party'>[]) || [])
     setPropositions((pRes.data as PropMatchLite[]) || [])
     setLoading(false)
@@ -265,6 +279,20 @@ export function VozDaRuaPage() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // Auto-open protocol from WhatsApp deep link (?protocolo=SG-2026-0001)
+  useEffect(() => {
+    const protoParam = searchParams.get('protocolo')
+    if (protoParam && protoParam.trim().length >= 6) {
+      const clean = protoParam.trim().toUpperCase()
+      setProtocolQuery(clean)
+      setSearch(clean)
+      supabase.rpc('lookup_civic_report_by_protocol', { p_protocol: clean }).then(({ data }) => {
+        const row = Array.isArray(data) ? data[0] : data
+        if (row) setProtocolResult(row as Partial<CivicReport>)
+      })
+    }
+  }, [searchParams])
 
   // Live cross-reference inside the submission modal as the citizen types neighborhood/street/problem
   const liveChamberMatches = useMemo(() => {
@@ -284,6 +312,40 @@ export function VozDaRuaPage() {
     propositions.forEach((p) => m.set(p.id, p))
     return m
   }, [propositions])
+
+  const leaderboard = useMemo(() => {
+    const byBairro = new Map<string, number>()
+    const byCouncilor = new Map<string, { id: string; name: string; slug: string; party: string; total: number; resolved: number }>()
+    for (const r of reports) {
+      if (['publicado', 'encaminhado', 'em_execucao'].includes(r.status)) {
+        byBairro.set(r.neighborhood, (byBairro.get(r.neighborhood) || 0) + 1)
+      }
+      if (r.linked_councilor_id) {
+        const c = councilorMap.get(r.linked_councilor_id)
+        if (c) {
+          const cur = byCouncilor.get(c.id) || {
+            id: c.id,
+            name: c.parliamentary_name,
+            slug: c.slug,
+            party: c.party,
+            total: 0,
+            resolved: 0,
+          }
+          cur.total++
+          if (r.status === 'resolvido') cur.resolved++
+          byCouncilor.set(c.id, cur)
+        }
+      }
+    }
+    return {
+      topBairros: Array.from(byBairro.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5),
+      topCouncilors: Array.from(byCouncilor.values())
+        .sort((a, b) => b.total - a.total || b.resolved - a.resolved)
+        .slice(0, 5),
+    }
+  }, [reports, councilorMap])
 
   const kpis = useMemo(() => {
     const open = reports.filter((r) => ['publicado', 'encaminhado', 'em_execucao'].includes(r.status))
@@ -340,6 +402,24 @@ export function VozDaRuaPage() {
     setSearchingProtocol(false)
   }
 
+  async function handleFlagResolved(reportId: string) {
+    if (myResFlags.has(reportId)) return
+    const { error } = await supabase.from('civic_report_resolution_flags').insert({
+      report_id: reportId,
+      voter_hash: voterHash,
+    })
+    if (!error) {
+      setMyResFlags((prev) => new Set(prev).add(reportId))
+      setReports((prev) =>
+        prev.map((r) =>
+          r.id === reportId
+            ? { ...r, resolution_flag_count: (r.resolution_flag_count || 0) + 1 }
+            : r
+        )
+      )
+    }
+  }
+
   async function handleConfirm(reportId: string) {
     if (myConfirmations.has(reportId)) return
     const { error } = await supabase.from('civic_report_confirmations').insert({
@@ -363,6 +443,13 @@ export function VozDaRuaPage() {
   async function handleSubmitReport(e: FormEvent) {
     e.preventDefault()
     setSubmitErr(null)
+    // Anti-spam cooldown (120 seconds between submissions per browser)
+    const lastSubmit = Number(localStorage.getItem('sg_voz_last_submit') || '0')
+    const waitSec = Math.ceil((lastSubmit + 120_000 - Date.now()) / 1000)
+    if (waitSec > 0) {
+      setSubmitErr(`Aguarde ${waitSec} segundos antes de enviar outro relato (proteção anti-spam).`)
+      return
+    }
     if (addressRef.trim().length < 4 || description.trim().length < 10) {
       setSubmitErr('Informe o endereço/referência e descreva o problema com pelo menos 10 caracteres.')
       return
@@ -391,6 +478,7 @@ export function VozDaRuaPage() {
       })
 
       if (error) throw error
+      localStorage.setItem('sg_voz_last_submit', String(Date.now()))
       const row = Array.isArray(data) ? data[0] : data
       setCreatedProtocol(row?.protocol || 'SG-2026-0001')
       setAddressRef('')
@@ -407,6 +495,7 @@ export function VozDaRuaPage() {
 
   async function handleShareReport(r: CivicReport) {
     const days = daysOpen(r.created_at, r.resolved_at)
+    const directLink = `${window.location.origin}/voz-da-rua?protocolo=${encodeURIComponent(r.protocol)}`
     const lines = [
       `📢 *Voz da Rua — SG Transparente (${r.protocol})*`,
       `📍 *${r.neighborhood}* — ${r.address_reference}`,
@@ -417,7 +506,7 @@ export function VozDaRuaPage() {
       '',
       `📝 ${r.description}`,
       '',
-      `Acompanhe e cobre providências em: ${window.location.origin}/voz-da-rua`,
+      `Acompanhe e confirme (+1) direto no relato: ${directLink}`,
     ]
     await navigator.clipboard.writeText(lines.join('\n'))
     setCopiedId(r.id)
@@ -570,9 +659,75 @@ export function VozDaRuaPage() {
                 Atualização: {protocolResult.resolution_note}
               </p>
             )}
+            {protocolResult.id && (eventsByReport.get(protocolResult.id) || []).length > 0 && (
+              <div className="pt-2 mt-2 border-t border-emerald-200/70 space-y-1.5">
+                <p className="text-[10px] font-extrabold uppercase text-emerald-900">
+                  Linha do Tempo do Protocolo
+                </p>
+                <ol className="space-y-1.5 border-l-2 border-emerald-300 pl-3 ml-1">
+                  {(eventsByReport.get(protocolResult.id) || []).map((ev) => (
+                    <li key={ev.id} className="text-[11px]">
+                      <span className="font-bold text-slate-800">{formatDateBR(ev.created_at)}:</span>{' '}
+                      <span className="text-slate-600">{ev.note}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
           </div>
         )}
       </section>
+
+      {/* Placar de Bairros & Vereadores que Abraçam Demandas */}
+      {!loading && (leaderboard.topBairros.length > 0 || leaderboard.topCouncilors.length > 0) && (
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {leaderboard.topBairros.length > 0 && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-2.5">
+              <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                Bairros com Mais Cobranças em Aberto
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {leaderboard.topBairros.map(([name, count]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setBairroFilter(bairroFilter === name ? 'TODOS' : name)}
+                    className={`rounded-full px-3 py-1 text-xs font-bold border transition-colors ${
+                      bairroFilter === name
+                        ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {name} ({count})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {leaderboard.topCouncilors.length > 0 && (
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2.5">
+              <h2 className="text-xs sm:text-sm font-extrabold text-emerald-950">
+                Vereadores Acompanhando Demandas da Rua
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {leaderboard.topCouncilors.map((c) => (
+                  <Link
+                    key={c.id}
+                    to={`/vereadores/${c.slug}`}
+                    className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1 text-xs font-bold text-slate-800 hover:border-[#0F2942]"
+                  >
+                    {c.name} ({c.party}):{' '}
+                    <span className="text-emerald-700">
+                      {c.total} {c.total === 1 ? 'demanda' : 'demandas'}
+                    </span>
+                    {c.resolved > 0 ? ` • ${c.resolved} ✓` : ''}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Filter Pills + Search */}
       <div className="space-y-3">
@@ -852,21 +1007,69 @@ export function VozDaRuaPage() {
                   )}
                 </div>
 
+                {/* Expandable Visual Timeline */}
+                {(eventsByReport.get(r.id) || []).length > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedTimelineId((cur) => (cur === r.id ? null : r.id))
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-[#0F2942]"
+                    >
+                      <History className="h-3 w-3" />
+                      {expandedTimelineId === r.id
+                        ? 'Ocultar linha do tempo'
+                        : `Linha do tempo (${(eventsByReport.get(r.id) || []).length} etapas)`}
+                    </button>
+                    {expandedTimelineId === r.id && (
+                      <ol className="mt-2 space-y-1.5 border-l-2 border-emerald-300 pl-3 ml-1.5">
+                        {(eventsByReport.get(r.id) || []).map((ev) => (
+                          <li key={ev.id} className="text-[11px]">
+                            <span className="font-bold text-slate-800">
+                              {formatDateBR(ev.created_at)}:
+                            </span>{' '}
+                            <span className="text-slate-600">{ev.note}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
+
                 {/* Footer Actions */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={confirmed}
-                    onClick={() => handleConfirm(r.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
-                      confirmed
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 active:scale-95'
-                    }`}
-                  >
-                    <ThumbsUp className="h-3.5 w-3.5" />
-                    {confirmed ? 'Confirmado' : 'Eu também vejo isso'} ({r.confirmations_count})
-                  </button>
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={confirmed}
+                      onClick={() => handleConfirm(r.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                        confirmed
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 active:scale-95'
+                      }`}
+                    >
+                      <ThumbsUp className="h-3.5 w-3.5" />
+                      {confirmed ? 'Confirmado' : 'Eu também vejo isso'} ({r.confirmations_count})
+                    </button>
+                    {r.status !== 'resolvido' && (
+                      <button
+                        type="button"
+                        disabled={myResFlags.has(r.id)}
+                        onClick={() => handleFlagResolved(r.id)}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                          myResFlags.has(r.id)
+                            ? 'bg-teal-50 text-teal-800 border-teal-200'
+                            : 'bg-white text-slate-500 border-slate-200 hover:text-emerald-700 hover:border-emerald-300'
+                        }`}
+                        title="Avisar a moderação que o problema já foi consertado"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {myResFlags.has(r.id) ? 'Sinalizado!' : 'Já foi resolvido?'}
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => handleShareReport(r)}

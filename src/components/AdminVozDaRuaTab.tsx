@@ -275,6 +275,12 @@ export function AdminVozDaRuaTab({ councilors }: AdminVozDaRuaTabProps) {
                       <span className="ml-2 text-[11px] text-slate-500">
                         ({r.confirmations_count} confirmações)
                       </span>
+                      {(r.resolution_flag_count || 0) > 0 && r.status !== 'resolvido' && (
+                        <span className="ml-2 inline-block rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                          {r.resolution_flag_count}{' '}
+                          {r.resolution_flag_count === 1 ? 'morador sinalizou' : 'moradores sinalizaram'} como resolvido!
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <a
