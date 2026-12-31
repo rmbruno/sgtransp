@@ -17,6 +17,8 @@ import {
   Megaphone,
   Satellite,
   Search,
+  Sun,
+  Sunset,
   ThumbsUp,
   Users,
   X,
@@ -24,6 +26,7 @@ import {
 import { supabase } from '../lib/supabase'
 import {
   SG_CENTER,
+  SG_ICONIC_3D_GEOJSON,
   SG_LANDMARKS,
   getNeighborhoodCoords,
   jitterCoordsById,
@@ -56,6 +59,7 @@ interface NeighborhoodCluster {
 }
 
 type LayerMode = 'todos' | 'voz' | 'camara' | 'marcos'
+type VisualTheme = 'diorama' | 'sunset' | 'satellite'
 
 type SelectedItem =
   | { kind: 'neighborhood'; data: NeighborhoodCluster }
@@ -88,7 +92,7 @@ export function Map3DPage() {
   const [layer, setLayer] = useState<LayerMode>('todos')
   const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024' | '2021-2023'>('TODOS')
   const [is3D, setIs3D] = useState(true)
-  const [isSatellite, setIsSatellite] = useState(false)
+  const [theme, setTheme] = useState<VisualTheme>('diorama')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<SelectedItem>(null)
   const [locating, setLocating] = useState(false)
@@ -275,24 +279,33 @@ export function Map3DPage() {
         map.setLayerZoomRange('building-3d', 13, 22)
         map.setPaintProperty('building-3d', 'fill-extrusion-height', [
           'max',
-          ['coalesce', ['get', 'render_height'], 7],
-          7,
+          ['coalesce', ['get', 'render_height'], 7.5],
+          7.5,
         ])
         map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true)
-        map.setPaintProperty('building-3d', 'fill-extrusion-color', [
-          'interpolate',
-          ['linear'],
-          ['max', ['coalesce', ['get', 'render_height'], 7], 7],
-          7,
-          '#e2e8f0',
-          12,
-          '#cbd5e1',
-          22,
-          '#94a3b8',
-          40,
-          '#475569',
-        ])
-        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.9)
+      }
+
+      // 5. Stylized 3D Iconic Landmarks (Câmara, Anexo, Prefeitura, Igreja Matriz com Torre)
+      if (!map.getSource('sg-iconic-buildings')) {
+        map.addSource('sg-iconic-buildings', {
+          type: 'geojson',
+          data: SG_ICONIC_3D_GEOJSON,
+        })
+      }
+      if (!map.getLayer('sg-iconic-buildings-3d')) {
+        map.addLayer({
+          id: 'sg-iconic-buildings-3d',
+          type: 'fill-extrusion',
+          source: 'sg-iconic-buildings',
+          minzoom: 12.5,
+          paint: {
+            'fill-extrusion-color': ['get', 'color'],
+            'fill-extrusion-height': ['get', 'height'],
+            'fill-extrusion-base': ['get', 'base'],
+            'fill-extrusion-vertical-gradient': true,
+            'fill-extrusion-opacity': 0.96,
+          },
+        })
       }
       setMapReady(true)
     })
@@ -324,36 +337,113 @@ export function Map3DPage() {
     })
   }, [is3D, mapReady])
 
-  // 3b. Toggle Maquete 3D ↔ Satélite 3D
+  // 3b. Apply Diorama (TinyRJ-inspired) / Golden Hour Sunset / Satellite 3D visual theme
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    if (map.getLayer('sg-satellite-layer')) {
-      map.setLayoutProperty('sg-satellite-layer', 'visibility', isSatellite ? 'visible' : 'none')
+
+    const safePaint = (layerId: string, prop: 'background-color' | 'fill-color', val: string) => {
+      if (map.getLayer(layerId)) {
+        try {
+          map.setPaintProperty(layerId, prop, val)
+        } catch {
+          // Ignore unsupported paint property
+        }
+      }
     }
+
+    const isSat = theme === 'satellite'
+    const isSun = theme === 'sunset'
+
+    if (map.getLayer('sg-satellite-layer')) {
+      map.setLayoutProperty('sg-satellite-layer', 'visibility', isSat ? 'visible' : 'none')
+    }
+
+    // Stylized Diorama Palette (Ground, Parks, Wood, Water, Schools, Hospitals)
+    safePaint('background', 'background-color', isSun ? '#f3e4d3' : '#f6f1e7')
+    safePaint('landuse_residential', 'fill-color', isSun ? '#ecdac7' : '#efe8dc')
+    safePaint('park', 'fill-color', isSun ? '#84cc16' : '#86efac')
+    safePaint('landcover_grass', 'fill-color', isSun ? '#a3e635' : '#86efac')
+    safePaint('landuse_pitch', 'fill-color', isSun ? '#65a30d' : '#4ade80')
+    safePaint('landcover_wood', 'fill-color', isSun ? '#4d7c0f' : '#34d399')
+    safePaint('landuse_school', 'fill-color', isSun ? '#fde68a' : '#fef3c7')
+    safePaint('landuse_hospital', 'fill-color', isSun ? '#fecdd3' : '#ffe4e6')
+    safePaint('water', 'fill-color', isSun ? '#0284c7' : '#38bdf8')
+
+    // Buildings architectural palette
     if (map.getLayer('building-3d')) {
-      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', isSatellite ? 0.42 : 0.9)
+      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', isSat ? 0.42 : 0.94)
       map.setPaintProperty(
         'building-3d',
         'fill-extrusion-color',
-        isSatellite
+        isSat
           ? '#f8fafc'
-          : [
-              'interpolate',
-              ['linear'],
-              ['max', ['coalesce', ['get', 'render_height'], 7], 7],
-              7,
-              '#e2e8f0',
-              12,
-              '#cbd5e1',
-              22,
-              '#94a3b8',
-              40,
-              '#475569',
-            ]
+          : isSun
+            ? [
+                'interpolate',
+                ['linear'],
+                ['max', ['coalesce', ['get', 'render_height'], 7.5], 7.5],
+                7.5,
+                '#fde68a',
+                11,
+                '#fdba74',
+                18,
+                '#f59e0b',
+                32,
+                '#b45309',
+              ]
+            : [
+                'coalesce',
+                ['get', 'colour'],
+                [
+                  'interpolate',
+                  ['linear'],
+                  ['max', ['coalesce', ['get', 'render_height'], 7.5], 7.5],
+                  7.5,
+                  '#f5ebe0',
+                  10,
+                  '#e6ccb2',
+                  15,
+                  '#ddb892',
+                  24,
+                  '#b08968',
+                  38,
+                  '#64748b',
+                ],
+              ]
       )
     }
-  }, [isSatellite, mapReady])
+
+    // Directional Sun & Sky Atmosphere
+    try {
+      map.setLight(
+        isSun
+          ? { anchor: 'viewport', color: '#fed7aa', intensity: 0.72, position: [1.8, 255, 22] }
+          : { anchor: 'viewport', color: '#fffbeb', intensity: 0.58, position: [1.5, 200, 38] }
+      )
+      map.setSky(
+        isSun
+          ? {
+              'sky-color': '#7dd3fc',
+              'horizon-color': '#fdba74',
+              'fog-color': '#fed7aa',
+              'sky-horizon-blend': 0.55,
+              'horizon-fog-blend': 0.65,
+              'fog-ground-blend': 0.5,
+            }
+          : {
+              'sky-color': '#93c5fd',
+              'horizon-color': '#fef9c3',
+              'fog-color': '#f6f1e7',
+              'sky-horizon-blend': 0.5,
+              'horizon-fog-blend': 0.6,
+              'fog-ground-blend': 0.45,
+            }
+      )
+    } catch {
+      // Ignore if unsupported
+    }
+  }, [theme, mapReady])
 
   // 4. Sync interactive markers / balloons on the 3D map
   useEffect(() => {
@@ -388,7 +478,12 @@ export function Map3DPage() {
         el.type = 'button'
         el.className =
           'group flex flex-col items-center cursor-pointer focus:outline-none transition-transform hover:scale-105'
-        const bg = lm.accent === 'emerald' ? 'bg-emerald-700' : 'bg-[#0F2942]'
+        const bg =
+          lm.accent === 'emerald'
+            ? 'bg-emerald-700'
+            : lm.accent === 'amber'
+              ? 'bg-amber-600'
+              : 'bg-[#0F2942]'
         el.innerHTML = `
           <span class="inline-flex items-center gap-1 rounded-full ${bg} text-white px-2.5 py-1 text-[10px] font-extrabold shadow-lg border border-white/80 whitespace-nowrap">
             <span>🏛️</span>
@@ -578,19 +673,35 @@ export function Map3DPage() {
         </div>
       </div>
 
-      {/* Floating Right Action Stack (Satélite/Maquete, 2D/3D, Center, GPS) */}
+      {/* Floating Right Action Stack (Diorama/Pôr do Sol/Satélite, 2D/3D, Center, GPS) */}
       <div className="absolute right-3 bottom-24 sm:bottom-28 z-20 flex flex-col gap-2">
         <button
           type="button"
-          onClick={() => setIsSatellite((v) => !v)}
+          onClick={() =>
+            setTheme((t) => (t === 'diorama' ? 'sunset' : t === 'sunset' ? 'satellite' : 'diorama'))
+          }
           className={`flex h-10 w-10 items-center justify-center rounded-xl border shadow-md text-xs font-extrabold transition-colors ${
-            isSatellite
+            theme === 'satellite'
               ? 'bg-emerald-600 text-white border-emerald-600'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              : theme === 'sunset'
+                ? 'bg-amber-500 text-white border-amber-500'
+                : 'bg-white text-amber-600 border-slate-200 hover:bg-amber-50'
           }`}
-          title={isSatellite ? 'Voltar para Maquete 3D' : 'Ativar Satélite 3D Real'}
+          title={
+            theme === 'diorama'
+              ? 'Estilo: Diorama Dia (clique para Pôr do Sol)'
+              : theme === 'sunset'
+                ? 'Estilo: Pôr do Sol (clique para Satélite 3D)'
+                : 'Estilo: Satélite 3D (clique para Diorama Dia)'
+          }
         >
-          <Satellite className="h-4 w-4" />
+          {theme === 'diorama' ? (
+            <Sun className="h-4 w-4" />
+          ) : theme === 'sunset' ? (
+            <Sunset className="h-4 w-4" />
+          ) : (
+            <Satellite className="h-4 w-4" />
+          )}
         </button>
         <button
           type="button"

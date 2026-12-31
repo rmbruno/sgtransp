@@ -47,7 +47,79 @@ export const SG_LANDMARKS: SgLandmark[] = [
     cta: 'Ver Duodécimo e Devoluções',
     accent: 'emerald',
   },
+  {
+    id: 'igreja-matriz',
+    name: 'Igreja Matriz Arcanjo São Gabriel',
+    shortName: 'Matriz',
+    subtitle: 'Marco histórico no Centro junto à Praça Dr. Fernando Abbott',
+    coords: [-54.3202, -30.3369],
+    to: '/bairros',
+    cta: 'Ver Raio-X do Centro',
+    accent: 'amber',
+  },
 ]
+
+function makeRectPolygon(center: [number, number], halfLng: number, halfLat: number) {
+  const [lng, lat] = center
+  return [
+    [
+      [lng - halfLng, lat - halfLat],
+      [lng + halfLng, lat - halfLat],
+      [lng + halfLng, lat + halfLat],
+      [lng - halfLng, lat + halfLat],
+      [lng - halfLng, lat - halfLat],
+    ],
+  ]
+}
+
+/**
+ * Volumes 3D estilizados (estilo maquete TinyRJ) para os marcos arquitetônicos do Centro
+ */
+export const SG_ICONIC_3D_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Câmara (Centenário)', height: 17, base: 0, color: '#0F2942' },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: makeRectPolygon([-54.3201, -30.3361], 0.00022, 0.00016),
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Câmara (Anexo)', height: 13, base: 0, color: '#1e3a5f' },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: makeRectPolygon([-54.3212, -30.3366], 0.00016, 0.00014),
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Prefeitura Municipal', height: 18, base: 0, color: '#059669' },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: makeRectPolygon([-54.3209, -30.3354], 0.00026, 0.00018),
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Igreja Matriz (Nave)', height: 14, base: 0, color: '#d97706' },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: makeRectPolygon([-54.3202, -30.3369], 0.00024, 0.00015),
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Igreja Matriz (Torre)', height: 28, base: 14, color: '#f59e0b' },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: makeRectPolygon([-54.3202, -30.3369], 0.00008, 0.00008),
+      },
+    },
+  ],
+}
 
 // Coordenadas [lng, lat] dos bairros e distritos de São Gabriel (RS)
 const RAW_NEIGHBORHOOD_COORDS: Record<string, [number, number]> = {
