@@ -15,6 +15,7 @@ import {
   LocateFixed,
   MapPin,
   Megaphone,
+  Palette,
   Satellite,
   Search,
   Sun,
@@ -22,8 +23,10 @@ import {
   ThumbsUp,
   Users,
   X,
+  Globe,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { IllustratedMapViewer } from '../components/IllustratedMapViewer'
 import {
   SG_CENTER,
   SG_LANDMARKS,
@@ -60,6 +63,7 @@ interface NeighborhoodCluster {
 
 type LayerMode = 'todos' | 'voz' | 'camara' | 'marcos'
 type VisualTheme = 'diorama' | 'sunset' | 'satellite'
+type MapViewMode = 'ilustrado' | 'completo'
 
 type SelectedItem =
   | { kind: 'neighborhood'; data: NeighborhoodCluster }
@@ -90,6 +94,7 @@ export function Map3DPage() {
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState<string | null>(null)
 
+  const [viewMode, setViewMode] = useState<MapViewMode>('ilustrado')
   const [layer, setLayer] = useState<LayerMode>('todos')
   const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024' | '2021-2023'>('TODOS')
   const [is3D, setIs3D] = useState(true)
@@ -192,8 +197,9 @@ export function Map3DPage() {
     )
   }, [reports, search])
 
-  // 2. Initialize MapLibre GL 3D Map
+  // 2. Initialize MapLibre GL 3D Map (somente quando o usuário abre o modo "Cidade Inteira")
   useEffect(() => {
+    if (viewMode !== 'completo') return
     if (!mapContainerRef.current || mapRef.current) return
 
     let map: maplibregl.Map
@@ -217,7 +223,7 @@ export function Map3DPage() {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right')
 
     map.on('load', () => {
-      // 1. Real 3D Terrain DEM (AWS Terrarium — free, streaming on GPU)
+      // 1. Real 3D Terrain DEM (usado no modo Satélite 3D; no Diorama mantemos chão plano para alinhamento perfeito)
       if (!map.getSource('sg-terrain-dem')) {
         map.addSource('sg-terrain-dem', {
           type: 'raster-dem',
@@ -227,7 +233,6 @@ export function Map3DPage() {
           maxzoom: 15,
         })
       }
-      map.setTerrain({ source: 'sg-terrain-dem', exaggeration: 1.45 })
 
       // 2. Real Satellite Imagery Layer (Esri World Imagery — free, toggleable)
       if (!map.getSource('sg-satellite')) {
@@ -275,22 +280,26 @@ export function Map3DPage() {
         // Ignore if WebGL context does not support sky/light
       }
 
-      // 4. Stylize ALL ~26,400 OSM buildings in São Gabriel with real minimum volume & vertical shadow
+      // 4. Oculta building-3d genérico no Diorama (evita 100% de sobreposição no Centro)
       if (map.getLayer('building-3d')) {
         map.setLayerZoomRange('building-3d', 13, 22)
-        map.setPaintProperty('building-3d', 'fill-extrusion-height', [
-          'max',
-          ['coalesce', ['get', 'render_height'], 7.5],
-          7.5,
-        ])
-        map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true)
+        map.setLayoutProperty('building-3d', 'visibility', 'none')
       }
 
-      // 5. Phase 2: Handcrafted Low-Poly 3D Iconic Landmarks (Three.js — Câmara, Prefeitura, Matriz & Praça)
+      // 5. Camada Three.js: 4 Marcos Artesanais + todos os 5 setores urbanos de São Gabriel (carregamento progressivo!)
       if (!map.getLayer('sg-landmarks-threejs')) {
         const ctrl = createSgLandmarks3DLayer()
         landmarks3DRef.current = ctrl
         map.addLayer(ctrl.layer)
+        // Carrega Centro primeiro (imediato) e em seguida os demais bairros em paralelo sem travar a UI
+        ctrl.loadNeighborhoodPack('/geo/centro-polygons.json').then(() => {
+          void Promise.all([
+            ctrl.loadNeighborhoodPack('/geo/leste-polygons.json'),
+            ctrl.loadNeighborhoodPack('/geo/oeste-polygons.json'),
+            ctrl.loadNeighborhoodPack('/geo/norte-polygons.json'),
+            ctrl.loadNeighborhoodPack('/geo/sul-polygons.json'),
+          ])
+        })
       }
       setMapReady(true)
     })
@@ -305,15 +314,17 @@ export function Map3DPage() {
       markersRef.current = []
       map.remove()
       mapRef.current = null
+      landmarks3DRef.current = null
+      setMapReady(false)
     }
-  }, [])
+  }, [viewMode])
 
-  // 3. Toggle 3D / 2D camera pitch + terrain smoothly
+  // 3. Toggle 3D / 2D camera pitch smoothly
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     if (map.getSource('sg-terrain-dem')) {
-      map.setTerrain(is3D ? { source: 'sg-terrain-dem', exaggeration: 1.45 } : null)
+      map.setTerrain(is3D && theme === 'satellite' ? { source: 'sg-terrain-dem', exaggeration: 1.4 } : null)
     }
     landmarks3DRef.current?.setVisible(is3D)
     map.easeTo({
@@ -321,14 +332,14 @@ export function Map3DPage() {
       bearing: is3D ? -18 : 0,
       duration: 600,
     })
-  }, [is3D, mapReady])
+  }, [is3D, theme, mapReady])
 
   // 3b. Apply Diorama (TinyRJ-inspired) / Golden Hour Sunset / Satellite 3D visual theme
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
 
-    const safePaint = (layerId: string, prop: 'background-color' | 'fill-color', val: string) => {
+    const safePaint = (layerId: string, prop: 'background-color' | 'fill-color' | 'line-color', val: string) => {
       if (map.getLayer(layerId)) {
         try {
           map.setPaintProperty(layerId, prop, val)
@@ -338,66 +349,50 @@ export function Map3DPage() {
       }
     }
 
+    const safeVis = (layerId: string, vis: 'visible' | 'none') => {
+      if (map.getLayer(layerId)) {
+        try {
+          map.setLayoutProperty(layerId, 'visibility', vis)
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
     const isSat = theme === 'satellite'
     const isSun = theme === 'sunset'
 
-    if (map.getLayer('sg-satellite-layer')) {
-      map.setLayoutProperty('sg-satellite-layer', 'visibility', isSat ? 'visible' : 'none')
+    safeVis('sg-satellite-layer', isSat ? 'visible' : 'none')
+    // No modo Diorama/Pôr do Sol: ocultamos 100% do building-3d genérico (zero sobreposição!) e POIs ruidosos
+    safeVis('building-3d', isSat ? 'visible' : 'none')
+    for (const poiId of ['poi_r1', 'poi_r7', 'poi_r20', 'poi_transit']) {
+      safeVis(poiId, isSat ? 'visible' : 'none')
     }
 
-    // Stylized Diorama Palette (Ground, Parks, Wood, Water, Schools, Hospitals)
-    safePaint('background', 'background-color', isSun ? '#f3e4d3' : '#f6f1e7')
-    safePaint('landuse_residential', 'fill-color', isSun ? '#ecdac7' : '#efe8dc')
-    safePaint('park', 'fill-color', isSun ? '#84cc16' : '#86efac')
-    safePaint('landcover_grass', 'fill-color', isSun ? '#a3e635' : '#86efac')
-    safePaint('landuse_pitch', 'fill-color', isSun ? '#65a30d' : '#4ade80')
-    safePaint('landcover_wood', 'fill-color', isSun ? '#4d7c0f' : '#34d399')
+    // Paleta TinyRJ: solo claro, praças verde vibrante, asfalto cinza-chumbo e calçadas claras
+    safePaint('background', 'background-color', isSun ? '#ebe0d2' : '#eae7e1')
+    safePaint('landuse_residential', 'fill-color', isSun ? '#e4d6c5' : '#e3dfd7')
+    safePaint('park', 'fill-color', isSun ? '#65a30d' : '#4ade80')
+    safePaint('landcover_grass', 'fill-color', isSun ? '#84cc16' : '#4ade80')
+    safePaint('landuse_pitch', 'fill-color', isSun ? '#4d7c0f' : '#22c55e')
+    safePaint('landcover_wood', 'fill-color', isSun ? '#3f6212' : '#16a34a')
     safePaint('landuse_school', 'fill-color', isSun ? '#fde68a' : '#fef3c7')
     safePaint('landuse_hospital', 'fill-color', isSun ? '#fecdd3' : '#ffe4e6')
     safePaint('water', 'fill-color', isSun ? '#0284c7' : '#38bdf8')
 
-    // Buildings architectural palette
-    if (map.getLayer('building-3d')) {
-      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', isSat ? 0.42 : 0.94)
-      map.setPaintProperty(
-        'building-3d',
-        'fill-extrusion-color',
-        isSat
-          ? '#f8fafc'
-          : isSun
-            ? [
-                'interpolate',
-                ['linear'],
-                ['max', ['coalesce', ['get', 'render_height'], 7.5], 7.5],
-                7.5,
-                '#fde68a',
-                11,
-                '#fdba74',
-                18,
-                '#f59e0b',
-                32,
-                '#b45309',
-              ]
-            : [
-                'coalesce',
-                ['get', 'colour'],
-                [
-                  'interpolate',
-                  ['linear'],
-                  ['max', ['coalesce', ['get', 'render_height'], 7.5], 7.5],
-                  7.5,
-                  '#f5ebe0',
-                  10,
-                  '#e6ccb2',
-                  15,
-                  '#ddb892',
-                  24,
-                  '#b08968',
-                  38,
-                  '#64748b',
-                ],
-              ]
-      )
+    // Ruas em asfalto escuro estilo TinyRJ + calçadas claras
+    safePaint('road_trunk_primary', 'line-color', '#475569')
+    safePaint('road_secondary_tertiary', 'line-color', '#525c6a')
+    safePaint('road_minor', 'line-color', '#64748b')
+    safePaint('road_link', 'line-color', '#525c6a')
+    safePaint('road_service_track', 'line-color', '#94a3b8')
+    safePaint('road_trunk_primary_casing', 'line-color', '#f8fafc')
+    safePaint('road_secondary_tertiary_casing', 'line-color', '#f1f5f9')
+    safePaint('road_minor_casing', 'line-color', '#e2e8f0')
+
+    if (map.getLayer('building-3d') && isSat) {
+      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.42)
+      map.setPaintProperty('building-3d', 'fill-extrusion-color', '#f8fafc')
     }
 
     // Directional Sun & Sky Atmosphere
@@ -565,12 +560,32 @@ export function Map3DPage() {
     )
   }
 
+  const centroCluster = useMemo(
+    () => neighborhoodClusters.find((c) => c.key === 'centro') || null,
+    [neighborhoodClusters]
+  )
+
   return (
     <div className="relative w-full h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-4rem)] overflow-hidden bg-slate-200">
-      {/* MapLibre 3D Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" />
+      {/* Modo Principal: Mapa Ilustrado Fiel do Centro (Estilo TinyRJ) */}
+      {viewMode === 'ilustrado' ? (
+        <IllustratedMapViewer
+          imageSrc="/maps/centro-tiny.jpg"
+          centroCount={centroCluster?.propositions.length || 0}
+          reports={filteredReports}
+          layer={layer}
+          onSelectCentro={() => {
+            if (centroCluster) setSelected({ kind: 'neighborhood', data: centroCluster })
+          }}
+          onSelectLandmark={(lm) => setSelected({ kind: 'landmark', data: lm })}
+          onSelectReport={(rep) => setSelected({ kind: 'report', data: rep })}
+        />
+      ) : (
+        /* Modo Secundário: Mapa Interativo Cidade Inteira (24 Bairros) */
+        <div ref={mapContainerRef} className="w-full h-full" />
+      )}
 
-      {mapError && (
+      {viewMode === 'completo' && mapError && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-6 text-center">
           <div className="max-w-sm rounded-2xl bg-white p-6 shadow-sm border border-slate-200 space-y-2">
             <p className="text-sm font-extrabold text-slate-900">Mapa 3D indisponível neste dispositivo</p>
@@ -620,8 +635,35 @@ export function Map3DPage() {
           </Link>
         </div>
 
-        {/* Layer + Year Filter Pills */}
+        {/* Mode Switcher (Ilustrado TinyRJ vs Cidade Inteira) + Layer & Year Filter Pills */}
         <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="inline-flex items-center rounded-full bg-white/95 p-0.5 border border-slate-200/90 shadow-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('ilustrado')}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                viewMode === 'ilustrado'
+                  ? 'bg-amber-500 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Palette className="h-3 w-3" />
+              Centro Ilustrado
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('completo')}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                viewMode === 'completo'
+                  ? 'bg-[#0F2942] text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Globe className="h-3 w-3" />
+              24 Bairros
+            </button>
+          </div>
+
           {(
             [
               { id: 'todos', label: 'Tudo', icon: Layers },
@@ -660,7 +702,8 @@ export function Map3DPage() {
         </div>
       </div>
 
-      {/* Floating Right Action Stack (Diorama/Pôr do Sol/Satélite, 2D/3D, Center, GPS) */}
+      {/* Floating Right Action Stack (only in 24 Bairros MapLibre mode) */}
+      {viewMode === 'completo' && (
       <div className="absolute right-3 bottom-24 sm:bottom-28 z-20 flex flex-col gap-2">
         <button
           type="button"
@@ -720,6 +763,7 @@ export function Map3DPage() {
           <LocateFixed className={`h-4 w-4 ${locating ? 'animate-pulse text-emerald-600' : ''}`} />
         </button>
       </div>
+      )}
 
       {/* Minimalist Bottom Legend / Mobile CTA when nothing selected */}
       {!selected && (

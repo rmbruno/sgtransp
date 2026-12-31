@@ -3,7 +3,7 @@
  * Coordenadas [lng, lat] no padrão GeoJSON / MapLibre GL JS
  */
 
-export const SG_CENTER: [number, number] = [-54.3205, -30.3363]
+export const SG_CENTER: [number, number] = [-54.3174, -30.3404]
 
 export interface SgLandmark {
   id: string
@@ -21,20 +21,10 @@ export const SG_LANDMARKS: SgLandmark[] = [
     id: 'camara-centenario',
     name: 'Câmara Municipal — Edifício Centenário',
     shortName: 'Câmara (Sede)',
-    subtitle: 'Plenário, Presidência, Mesa Diretora e Gabinetes',
-    coords: [-54.3201, -30.3361],
+    subtitle: 'Praça Dr. Fernando Abbott — Plenário, Presidência e Gabinetes',
+    coords: [-54.316946, -30.340809],
     to: '/estrutura',
     cta: 'Ver Estrutura e Gabinetes',
-    accent: 'navy',
-  },
-  {
-    id: 'camara-anexo',
-    name: 'Câmara Municipal — Prédio Anexo',
-    shortName: 'Câmara (Anexo)',
-    subtitle: 'Setores administrativos, RH, Contabilidade e Procuradoria',
-    coords: [-54.3212, -30.3366],
-    to: '/estrutura',
-    cta: 'Ver Servidores e Setores',
     accent: 'navy',
   },
   {
@@ -42,7 +32,7 @@ export const SG_LANDMARKS: SgLandmark[] = [
     name: 'Prefeitura Municipal de São Gabriel',
     shortName: 'Prefeitura',
     subtitle: 'Poder Executivo — Caixa Único e destino do Duodécimo devolvido',
-    coords: [-54.3209, -30.3354],
+    coords: [-54.319133, -30.338968],
     to: '/quanto-custa?aba=duodecimo',
     cta: 'Ver Duodécimo e Devoluções',
     accent: 'emerald',
@@ -51,8 +41,8 @@ export const SG_LANDMARKS: SgLandmark[] = [
     id: 'igreja-matriz',
     name: 'Igreja Matriz Arcanjo São Gabriel',
     shortName: 'Matriz',
-    subtitle: 'Marco histórico no Centro junto à Praça Dr. Fernando Abbott',
-    coords: [-54.3202, -30.3369],
+    subtitle: 'Marco histórico junto à Praça Dr. Fernando Abbott',
+    coords: [-54.317427, -30.341715],
     to: '/bairros',
     cta: 'Ver Raio-X do Centro',
     accent: 'amber',
@@ -123,7 +113,7 @@ export const SG_ICONIC_3D_GEOJSON = {
 
 // Coordenadas [lng, lat] dos bairros e distritos de São Gabriel (RS)
 const RAW_NEIGHBORHOOD_COORDS: Record<string, [number, number]> = {
-  centro: [-54.3205, -30.3363],
+  centro: [-54.3182, -30.3396],
   independencia: [-54.3075, -30.3438],
   tiaraju: [-54.3022, -30.3338],
   'bom fim': [-54.3312, -30.3348],
