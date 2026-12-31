@@ -23,10 +23,13 @@ import {
   ChevronUp,
   History,
   ExternalLink,
+  LocateFixed,
+  Map as MapIcon,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { CivicReport, CivicReportEvent, Councilor, Proposition } from '../types/database'
 import { formatDateBR, getOrCreateVoterHash, normalizeName } from '../lib/format'
+import { SG_NEIGHBORHOOD_NAMES, normalizeNeighborhoodName } from '../lib/neighborhoods'
 import { uploadCivicReportPhoto } from '../lib/imageUpload'
 import { StatCard } from '../components/StatCard'
 
@@ -54,41 +57,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   'Outro Problema Urbano': [],
 }
 
-const SG_NEIGHBORHOODS = [
-  'Centro',
-  'Bom Fim',
-  'Élbio Vargas',
-  'Passo da Lagoa',
-  'Independência',
-  'Vila Rocha',
-  'São Clemente',
-  'Santa Clara',
-  'Medianeira',
-  'Menino Jesus',
-  'Vila Mariana',
-  'Três de Outubro',
-  'Bela Vista',
-  'Santa Helena',
-  'Vila Maria',
-  'Cohab',
-  'Bairro Brasil',
-  'Esplanada',
-  'Prado',
-  'Vila Nova',
-  'Santo Antônio',
-  'Mato Grosso',
-  'Jardim das Hortênsias',
-  'Vila Militar',
-  'Fortaleza',
-  'Beira Rio',
-  'Cazuza Ferreira',
-  'Tiaraju',
-  'Batovi',
-  'Vacacaí',
-  'Pau Fincado',
-  'Zona Rural / Interior',
-  'Outro Bairro / Localidade',
-]
+const SG_NEIGHBORHOODS = SG_NEIGHBORHOOD_NAMES
 
 const SEVERITY_META: Record<
   CivicReport['severity'],
@@ -232,6 +201,8 @@ export function VozDaRuaPage() {
   const [reporterName, setReporterName] = useState('')
   const [reporterPhone, setReporterPhone] = useState('')
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [reportCoords, setReportCoords] = useState<{ lat: number; lng: number } | null>(null)
+  const [capturingGps, setCapturingGps] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitErr, setSubmitErr] = useState<string | null>(null)
   const [createdProtocol, setCreatedProtocol] = useState<string | null>(null)
@@ -280,7 +251,7 @@ export function VozDaRuaPage() {
     loadData()
   }, [])
 
-  // Auto-open protocol from WhatsApp deep link (?protocolo=SG-2026-0001)
+  // Auto-open protocol (?protocolo=SG-2026-0001) or pre-select neighborhood (?bairro=Bom%20Fim&novo=1)
   useEffect(() => {
     const protoParam = searchParams.get('protocolo')
     if (protoParam && protoParam.trim().length >= 6) {
@@ -291,6 +262,19 @@ export function VozDaRuaPage() {
         const row = Array.isArray(data) ? data[0] : data
         if (row) setProtocolResult(row as Partial<CivicReport>)
       })
+    }
+
+    const bairroParam = searchParams.get('bairro')
+    if (bairroParam && bairroParam.trim()) {
+      const norm = normalizeNeighborhoodName(bairroParam.trim()) || bairroParam.trim()
+      if (SG_NEIGHBORHOODS.includes(norm)) {
+        setBairroFilter(norm)
+        setNeighborhood(norm)
+      }
+      if (searchParams.get('novo') === '1') {
+        setCreatedProtocol(null)
+        setModalOpen(true)
+      }
     }
   }, [searchParams])
 
@@ -475,6 +459,8 @@ export function VozDaRuaPage() {
         p_reporter_name: isAnonymous ? null : reporterName.trim() || null,
         p_reporter_phone: isAnonymous ? null : reporterPhone.trim() || null,
         p_reporter_email: null,
+        p_latitude: reportCoords?.lat ?? null,
+        p_longitude: reportCoords?.lng ?? null,
       })
 
       if (error) throw error
@@ -484,6 +470,7 @@ export function VozDaRuaPage() {
       setAddressRef('')
       setDescription('')
       setSelectedFiles([])
+      setReportCoords(null)
       setReporterName('')
       setReporterPhone('')
     } catch (err) {
@@ -531,6 +518,15 @@ export function VozDaRuaPage() {
               Sem cadastro, anônimo ou identificado, com até 2 fotos, protocolo de acompanhamento,
               cruzamento automático com pedidos anteriores na Câmara e relógio de prazo cívico.
             </p>
+            <div className="mt-3">
+              <Link
+                to="/mapa"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 text-xs font-bold text-white transition-colors"
+              >
+                <MapIcon className="h-3.5 w-3.5 text-emerald-300" />
+                Abrir Mapa 3D de São Gabriel
+              </Link>
+            </div>
           </div>
           <button
             type="button"
@@ -1207,9 +1203,39 @@ export function VozDaRuaPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Rua / Ponto de Referência *
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">
+                        Rua / Ponto de Referência *
+                      </label>
+                      <button
+                        type="button"
+                        disabled={capturingGps}
+                        onClick={() => {
+                          if (!navigator.geolocation) return
+                          setCapturingGps(true)
+                          navigator.geolocation.getCurrentPosition(
+                            (pos) => {
+                              setReportCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+                              setCapturingGps(false)
+                            },
+                            () => setCapturingGps(false),
+                            { enableHighAccuracy: true, timeout: 8000 }
+                          )
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+                          reportCoords
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <LocateFixed className={`h-3 w-3 ${capturingGps ? 'animate-spin' : ''}`} />
+                        {reportCoords
+                          ? 'GPS marcado no Mapa 3D ✓'
+                          : capturingGps
+                            ? 'Buscando GPS...'
+                            : 'Marcar GPS (opcional)'}
+                      </button>
+                    </div>
                     <input
                       type="text"
                       required

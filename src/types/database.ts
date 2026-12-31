@@ -301,6 +301,8 @@ export interface CivicReport {
   linked_proposition_id: string | null
   resolution_note: string | null
   resolved_at: string | null
+  latitude?: number | null
+  longitude?: number | null
   created_at: string
   updated_at: string
 }

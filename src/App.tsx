@@ -15,6 +15,8 @@ import { SessionsPage } from './pages/SessionsPage'
 import { ComparePage } from './pages/ComparePage'
 import { CostPerCitizenPage } from './pages/CostPerCitizenPage'
 import { VozDaRuaPage } from './pages/VozDaRuaPage'
+import { NeighborhoodsPage } from './pages/NeighborhoodsPage'
+import { Map3DPage } from './pages/Map3DPage'
 import { AdminPage } from './pages/AdminPage'
 
 export default function App() {
@@ -29,6 +31,8 @@ export default function App() {
             <Route path="/vereadores/:slug" element={<CouncilorDetailPage />} />
             <Route path="/proposicoes" element={<PropositionsPage />} />
             <Route path="/proposicoes/:id" element={<PropositionDetailPage />} />
+            <Route path="/bairros" element={<NeighborhoodsPage />} />
+            <Route path="/bairros/:slug" element={<NeighborhoodsPage />} />
             <Route path="/sessoes" element={<SessionsPage />} />
             <Route path="/diarias" element={<DiariasPage />} />
             <Route path="/compras" element={<PurchasesPage />} />
@@ -37,6 +41,7 @@ export default function App() {
             <Route path="/comparar" element={<ComparePage />} />
             <Route path="/quanto-custa" element={<CostPerCitizenPage />} />
             <Route path="/voz-da-rua" element={<VozDaRuaPage />} />
+            <Route path="/mapa" element={<Map3DPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

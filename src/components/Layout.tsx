@@ -17,6 +17,8 @@ import {
   MoreHorizontal,
   Coins,
   Megaphone,
+  MapPin,
+  Map as MapIcon,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { CivicAssistantWidget } from './CivicAssistantWidget'
@@ -27,12 +29,14 @@ const NAV_ITEMS = [
   { to: '/vereadores', label: 'Vereadores', icon: Users },
   { to: '/sessoes', label: 'Sessões', icon: CalendarCheck },
   { to: '/proposicoes', label: 'Projetos', icon: FileText },
+  { to: '/bairros', label: 'Bairros', icon: MapPin },
   { to: '/diarias', label: 'Diárias', icon: Plane },
   { to: '/compras', label: 'Compras', icon: ShoppingCart },
   { to: '/folha', label: 'Folha', icon: Banknote },
   { to: '/estrutura', label: 'Comissões', icon: Building2 },
   { to: '/quanto-custa', label: 'Quanto Custa', icon: Coins },
   { to: '/voz-da-rua', label: 'Voz da Rua', icon: Megaphone },
+  { to: '/mapa', label: 'Mapa 3D', icon: MapIcon },
   { to: '/comparar', label: 'Comparar', icon: Scale },
 ]
 
@@ -49,6 +53,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
   const isCostRoute = location.pathname === '/quanto-custa'
+  const isMapRoute = location.pathname === '/mapa'
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50/70 text-slate-900">
@@ -183,7 +188,7 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       {/* Highlighted Civic Cost Banner (especially prominent on mobile) */}
-      {!isAdminRoute && !isCostRoute && (
+      {!isAdminRoute && !isCostRoute && !isMapRoute && (
         <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-[#0F2942] text-white">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 sm:py-2.5 flex items-center justify-between gap-2.5">
             <Link
@@ -212,9 +217,9 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <main className={`flex-1 ${isAdminRoute ? '' : 'pb-20 lg:pb-0'}`}>{children}</main>
+      <main className={`flex-1 ${isAdminRoute || isMapRoute ? '' : 'pb-20 lg:pb-0'}`}>{children}</main>
 
-      {!isAdminRoute && <CivicAssistantWidget />}
+      {!isAdminRoute && !isMapRoute && <CivicAssistantWidget />}
 
       {/* Mobile Bottom Navigation Bar (Public Area Only) */}
       {!isAdminRoute && (
@@ -267,6 +272,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </nav>
       )}
 
+      {!isMapRoute && (
       <footer className={`border-t border-slate-200/80 bg-white mt-12 ${isAdminRoute ? '' : 'mb-16 lg:mb-0'}`}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -298,6 +304,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
       </footer>
+      )}
     </div>
   )
 }
