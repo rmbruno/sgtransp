@@ -15,6 +15,7 @@ import {
   LocateFixed,
   MapPin,
   Megaphone,
+  Satellite,
   Search,
   ThumbsUp,
   Users,
@@ -87,6 +88,7 @@ export function Map3DPage() {
   const [layer, setLayer] = useState<LayerMode>('todos')
   const [yearFilter, setYearFilter] = useState<'TODOS' | '2026' | '2025' | '2024' | '2021-2023'>('TODOS')
   const [is3D, setIs3D] = useState(true)
+  const [isSatellite, setIsSatellite] = useState(false)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<SelectedItem>(null)
   const [locating, setLocating] = useState(false)
@@ -195,10 +197,10 @@ export function Map3DPage() {
         container: mapContainerRef.current,
         style: MAP_STYLE_URL,
         center: SG_CENTER,
-        zoom: 14.3,
-        pitch: 54,
-        bearing: -16,
-        maxPitch: 70,
+        zoom: 15.1,
+        pitch: 58,
+        bearing: -18,
+        maxPitch: 75,
         attributionControl: false,
       })
     } catch {
@@ -210,23 +212,87 @@ export function Map3DPage() {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right')
 
     map.on('load', () => {
-      // Stylize the built-in 3D buildings layer for a clean architectural maquette look
+      // 1. Real 3D Terrain DEM (AWS Terrarium — free, streaming on GPU)
+      if (!map.getSource('sg-terrain-dem')) {
+        map.addSource('sg-terrain-dem', {
+          type: 'raster-dem',
+          tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+          encoding: 'terrarium',
+          tileSize: 256,
+          maxzoom: 15,
+        })
+      }
+      map.setTerrain({ source: 'sg-terrain-dem', exaggeration: 1.45 })
+
+      // 2. Real Satellite Imagery Layer (Esri World Imagery — free, toggleable)
+      if (!map.getSource('sg-satellite')) {
+        map.addSource('sg-satellite', {
+          type: 'raster',
+          tiles: [
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          ],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: 'Imagery © Esri',
+        })
+      }
+      const beforeLayerId = map.getLayer('building-3d') ? 'building-3d' : undefined
+      if (!map.getLayer('sg-satellite-layer')) {
+        map.addLayer(
+          {
+            id: 'sg-satellite-layer',
+            type: 'raster',
+            source: 'sg-satellite',
+            layout: { visibility: 'none' },
+            paint: { 'raster-opacity': 0.92 },
+          },
+          beforeLayerId
+        )
+      }
+
+      // 3. Directional sunlight + atmospheric horizon sky
+      try {
+        map.setLight({
+          anchor: 'viewport',
+          color: '#fff7ed',
+          intensity: 0.45,
+          position: [1.3, 210, 35],
+        })
+        map.setSky({
+          'sky-color': '#bae6fd',
+          'horizon-color': '#f8fafc',
+          'fog-color': '#e2e8f0',
+          'sky-horizon-blend': 0.5,
+          'horizon-fog-blend': 0.6,
+          'fog-ground-blend': 0.5,
+        })
+      } catch {
+        // Ignore if WebGL context does not support sky/light
+      }
+
+      // 4. Stylize ALL ~26,400 OSM buildings in São Gabriel with real minimum volume & vertical shadow
       if (map.getLayer('building-3d')) {
-        map.setLayerZoomRange('building-3d', 12.5, 22)
+        map.setLayerZoomRange('building-3d', 13, 22)
+        map.setPaintProperty('building-3d', 'fill-extrusion-height', [
+          'max',
+          ['coalesce', ['get', 'render_height'], 7],
+          7,
+        ])
+        map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true)
         map.setPaintProperty('building-3d', 'fill-extrusion-color', [
           'interpolate',
           ['linear'],
-          ['coalesce', ['get', 'render_height'], 6],
-          0,
+          ['max', ['coalesce', ['get', 'render_height'], 7], 7],
+          7,
           '#e2e8f0',
-          10,
+          12,
           '#cbd5e1',
           22,
           '#94a3b8',
           40,
-          '#64748b',
+          '#475569',
         ])
-        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.88)
+        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.9)
       }
       setMapReady(true)
     })
@@ -244,16 +310,50 @@ export function Map3DPage() {
     }
   }, [])
 
-  // 3. Toggle 3D / 2D camera pitch smoothly
+  // 3. Toggle 3D / 2D camera pitch + terrain smoothly
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    if (map.getSource('sg-terrain-dem')) {
+      map.setTerrain(is3D ? { source: 'sg-terrain-dem', exaggeration: 1.45 } : null)
+    }
     map.easeTo({
-      pitch: is3D ? 54 : 0,
-      bearing: is3D ? -16 : 0,
+      pitch: is3D ? 58 : 0,
+      bearing: is3D ? -18 : 0,
       duration: 600,
     })
   }, [is3D, mapReady])
+
+  // 3b. Toggle Maquete 3D ↔ Satélite 3D
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    if (map.getLayer('sg-satellite-layer')) {
+      map.setLayoutProperty('sg-satellite-layer', 'visibility', isSatellite ? 'visible' : 'none')
+    }
+    if (map.getLayer('building-3d')) {
+      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', isSatellite ? 0.42 : 0.9)
+      map.setPaintProperty(
+        'building-3d',
+        'fill-extrusion-color',
+        isSatellite
+          ? '#f8fafc'
+          : [
+              'interpolate',
+              ['linear'],
+              ['max', ['coalesce', ['get', 'render_height'], 7], 7],
+              7,
+              '#e2e8f0',
+              12,
+              '#cbd5e1',
+              22,
+              '#94a3b8',
+              40,
+              '#475569',
+            ]
+      )
+    }
+  }, [isSatellite, mapReady])
 
   // 4. Sync interactive markers / balloons on the 3D map
   useEffect(() => {
@@ -478,8 +578,20 @@ export function Map3DPage() {
         </div>
       </div>
 
-      {/* Floating Right Action Stack (2D/3D, Center, GPS) */}
+      {/* Floating Right Action Stack (Satélite/Maquete, 2D/3D, Center, GPS) */}
       <div className="absolute right-3 bottom-24 sm:bottom-28 z-20 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => setIsSatellite((v) => !v)}
+          className={`flex h-10 w-10 items-center justify-center rounded-xl border shadow-md text-xs font-extrabold transition-colors ${
+            isSatellite
+              ? 'bg-emerald-600 text-white border-emerald-600'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+          }`}
+          title={isSatellite ? 'Voltar para Maquete 3D' : 'Ativar Satélite 3D Real'}
+        >
+          <Satellite className="h-4 w-4" />
+        </button>
         <button
           type="button"
           onClick={() => setIs3D((v) => !v)}
