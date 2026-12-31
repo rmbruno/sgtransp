@@ -13,6 +13,7 @@ import {
 import { supabase } from '../lib/supabase'
 import type { Councilor, Proposition, PropositionVote } from '../types/database'
 import { normalizeName, PROPOSITION_STATUS_LABELS } from '../lib/format'
+import { slugifyNeighborhood } from '../lib/neighborhoods'
 import { PropositionXRayCard } from '../components/PropositionXRayCard'
 
 type QuickMode = 'LEIS' | 'IA' | 'BOLSO' | 'BRECHAS' | 'FISCAL' | 'TODOS'
@@ -418,13 +419,21 @@ export function PropositionsPage() {
                 Toque num bairro para ver quantas propostas ele recebeu e quais vereadores atuaram lá.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowNeighborhoodBoard((v) => !v)}
-              className="text-xs font-bold text-[#0F2942] hover:underline"
-            >
-              {showNeighborhoodBoard ? 'Ocultar bairros' : `Ver ${neighborhoods.length} bairros`}
-            </button>
+            <div className="flex items-center gap-3">
+              <Link
+                to={neighborhood !== 'TODOS' ? `/bairros/${slugifyNeighborhood(neighborhood)}` : '/bairros'}
+                className="text-xs font-extrabold text-emerald-700 hover:underline"
+              >
+                {neighborhood !== 'TODOS' ? `Abrir Dossiê de ${neighborhood} →` : 'Abrir Raio-X dos Bairros →'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowNeighborhoodBoard((v) => !v)}
+                className="text-xs font-bold text-[#0F2942] hover:underline"
+              >
+                {showNeighborhoodBoard ? 'Ocultar bairros' : `Ver ${neighborhoods.length} bairros`}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">

@@ -69,26 +69,33 @@ export default async function handler(req: any, res: any) {
     return res.status(500).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY na Vercel.' })
   }
 
+  const cronSecret = process.env.CRON_SECRET
   const authHeader = String(req.headers?.authorization || '')
-  if (!authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Token de autorização obrigatório.' })
-  }
+  const isCron = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`)
+  let triggeredBy: string | null = null
 
   const adminClient = createClient(supabaseUrl, serviceKey)
-  const userClient = createClient(supabaseUrl, publishableKey, {
-    global: { headers: { Authorization: authHeader } },
-  })
-  const { data: userData } = await userClient.auth.getUser()
-  if (!userData?.user) return res.status(401).json({ error: 'Sessão inválida.' })
 
-  const { data: adminRow } = await adminClient
-    .from('admin_users')
-    .select('user_id')
-    .eq('user_id', userData.user.id)
-    .eq('is_active', true)
-    .maybeSingle()
+  if (!isCron) {
+    if (!authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Token de autorização obrigatório.' })
+    }
+    const userClient = createClient(supabaseUrl, publishableKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: userData } = await userClient.auth.getUser()
+    if (!userData?.user) return res.status(401).json({ error: 'Sessão inválida.' })
 
-  if (!adminRow) return res.status(403).json({ error: 'Permissão administrativa obrigatória.' })
+    const { data: adminRow } = await adminClient
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', userData.user.id)
+      .eq('is_active', true)
+      .maybeSingle()
+
+    if (!adminRow) return res.status(403).json({ error: 'Permissão administrativa obrigatória.' })
+    triggeredBy = userData.user.id
+  }
 
   try {
     const [{ data: apiCfgRow }, { data: leg }, { data: councilors }, { data: aliases }] =
@@ -115,20 +122,54 @@ export default async function handler(req: any, res: any) {
     const tipos = await fetchJsonWeb(baseUrl, token, 'proposicoes_tipos')
     const tipoMap = new Map(tipos.map((t: any) => [String(t.contract), String(t.titulo)]))
 
-    // Fetch official São Gabriel neighborhoods from jsonweb for automatic locality tagging
+    // Fetch official São Gabriel neighborhoods from jsonweb + canonical rules with anti-false-positive matching
+    const STRICT_PATTERNS: Array<{ name: string; patterns: RegExp[] }> = [
+      {
+        name: 'Centro',
+        patterns: [/\bbairro\s+centro\b/, /\bno\s+centro\s+da\s+cidade\b/, /\barea\s+central\b/, /\bregiao\s+central\b/, /\bcalcadao\b/],
+      },
+      { name: 'Independência', patterns: [/\bbairro\s+independencia\b/, /\bvila\s+independencia\b/, /\bno\s+independencia\b/] },
+      { name: 'Bairro Brasil', patterns: [/\bbairro\s+brasil\b/, /\bvila\s+brasil\b/] },
+      { name: 'Prado', patterns: [/\bbairro\s+prado\b/, /\bvila\s+prado\b/, /\bno\s+prado\b/] },
+      { name: 'Santo Antônio', patterns: [/\bbairro\s+santo\s+antonio\b/, /\bvila\s+santo\s+antonio\b/] },
+      { name: 'Mato Grosso', patterns: [/\bbairro\s+mato\s+grosso\b/, /\bvila\s+mato\s+grosso\b/, /\bno\s+mato\s+grosso\b/] },
+      { name: 'Fortaleza', patterns: [/\bbairro\s+fortaleza\b/, /\bvila\s+fortaleza\b/, /\bregiao\s+da\s+fortaleza\b/] },
+      { name: 'Vacacaí', patterns: [/\blocalidade\s+(de\s+|do\s+)?vacacai\b/, /\bpasso\s+do\s+vacacai\b/, /\bdistrito\s+(de\s+|do\s+)?vacacai\b/] },
+    ]
+    const STRICT_NORMS = new Set(STRICT_PATTERNS.map((s) => normalize(s.name)))
+    const CANONICAL_BASE = [
+      'Bom Fim', 'Élbio Vargas', 'Passo da Lagoa', 'Vila Rocha', 'São Clemente',
+      'Santa Clara', 'Medianeira', 'Menino Jesus', 'Vila Mariana', 'Três de Outubro',
+      'Bela Vista', 'Santa Helena', 'Vila Maria', 'Cohab', 'Esplanada', 'Vila Nova',
+      'Jardim das Hortênsias', 'Vila Militar', 'Beira Rio', 'Cazuza Ferreira',
+      'Tiaraju', 'Batovi', 'Pau Fincado',
+    ]
+
     const bairrosRaw = await fetchJsonWeb(baseUrl, token, 'bairros').catch(() => [])
-    const bairroMatchers = bairrosRaw
-      .map((b: any) => String(b.nome || b.titulo || b.bairro || '').trim())
-      .filter((name: string) => name.length >= 4)
-      .sort((a: string, b: string) => b.length - a.length)
-      .map((name: string) => ({ name, norm: normalize(name) }))
+    const combinedNames = new Map<string, string>()
+    for (const cName of CANONICAL_BASE) combinedNames.set(normalize(cName), cName)
+    for (const b of bairrosRaw) {
+      const name = String(b.nome || b.titulo || b.bairro || '').trim()
+      const n = normalize(name)
+      if (n.length >= 4 && !STRICT_NORMS.has(n) && n !== 'brasil' && !combinedNames.has(n)) {
+        combinedNames.set(n, name)
+      }
+    }
+
+    const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const bairroMatchers = Array.from(combinedNames.entries())
+      .sort((a, b) => b[0].length - a[0].length)
+      .map(([norm, name]) => ({ name, rx: new RegExp(`\\b${escapeRx(norm)}\\b`) }))
 
     const detectNeighborhood = (text: string): string | null => {
       const n = normalize(text)
-      for (const b of bairroMatchers) {
-        if (b.norm.length >= 4 && n.includes(b.norm)) return b.name
+      for (const s of STRICT_PATTERNS) {
+        if (s.patterns.some((rx) => rx.test(n))) return s.name
       }
-      if (/\b(zona rural|estrada rural|estradas rurais|interior do municipio)\b/.test(n)) {
+      for (const b of bairroMatchers) {
+        if (b.rx.test(n)) return b.name
+      }
+      if (/\b(zona rural|area rural|estrada rural|estradas rurais|interior do municipio|no interior)\b/.test(n)) {
         return 'Zona Rural / Interior'
       }
       return null
@@ -218,6 +259,28 @@ export default async function handler(req: any, res: any) {
           }
         }
         if (!hasCurrent) break
+      }
+    }
+
+    // Preserve manually curated / AI-enriched neighborhoods already stored in DB
+    const extIds = rowsToUpsert.map((r) => String(r.external_id))
+    const existingNeighborhoodByExtId = new Map<string, string>()
+    for (let i = 0; i < extIds.length; i += 200) {
+      const { data: existingRows } = await adminClient
+        .from('propositions')
+        .select('external_id, neighborhood')
+        .in('external_id', extIds.slice(i, i + 200))
+        .not('neighborhood', 'is', null)
+      for (const row of existingRows || []) {
+        if (row.external_id && row.neighborhood) {
+          existingNeighborhoodByExtId.set(String(row.external_id), String(row.neighborhood))
+        }
+      }
+    }
+    for (const row of rowsToUpsert) {
+      const existing = existingNeighborhoodByExtId.get(String(row.external_id))
+      if (existing) {
+        row.neighborhood = existing
       }
     }
 
@@ -312,11 +375,11 @@ export default async function handler(req: any, res: any) {
     }
 
     await adminClient.from('sync_logs').insert({
-      source_name: 'camara_jsonweb_proposicoes',
+      source_name: isCron ? 'camara_jsonweb_cron' : 'camara_jsonweb_proposicoes',
       status: 'success',
       records_processed: rowsToUpsert.length + uniqueAbsences.length + lawsMatched,
       records_inserted: rowsToUpsert.length + uniqueAbsences.length,
-      triggered_by: userData.user.id,
+      triggered_by: triggeredBy,
       finished_at: new Date().toISOString(),
     })
 

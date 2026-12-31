@@ -20,6 +20,7 @@ Responda EXCLUSIVAMENTE com um objeto JSON válido (sem markdown, sem crases, se
   "pocket_impact": "sim_imposto" | "sim_gasto" | "indireto" | "nao",
   "pocket_label": "Frase curta (máx. 60 caracteres), ex: 'Altera imposto/taxa municipal', 'Cria gasto público ou cargo', 'Impacto indireto em serviço público' ou 'Sem impacto financeiro direto'",
   "who_benefits": "Frase curta explicando quem ganha e quem paga ou é afetado pela medida.",
+  "neighborhood": "Nome EXATO de um bairro/localidade de São Gabriel (ex: 'Centro', 'Bom Fim', 'Élbio Vargas', 'Passo da Lagoa', 'Independência', 'Vila Rocha', 'São Clemente', 'Santa Clara', 'Medianeira', 'Menino Jesus', 'Vila Mariana', 'Três de Outubro', 'Bela Vista', 'Santa Helena', 'Vila Maria', 'Cohab', 'Bairro Brasil', 'Esplanada', 'Prado', 'Vila Nova', 'Santo Antônio', 'Mato Grosso', 'Jardim das Hortênsias', 'Vila Militar', 'Fortaleza', 'Beira Rio', 'Cazuza Ferreira', 'Tiaraju', 'Batovi', 'Vacacaí', 'Pau Fincado', 'Zona Rural / Interior') SOMENTE se a proposição mencionar ou impactar diretamente um bairro/localidade/escola/posto/estrada rural específica; caso seja de abrangência geral do município, retorne null.",
   "is_cosmetic": true ou false (true se for lei autorizativa vaga sem prazo/meta, renomeação de rua, data comemorativa ou declaração simbólica sem efeito prático obrigatório),
   "risk_flags": ["vicio_iniciativa" | "sem_fonte_custeio" | "lei_cosmetica" | "texto_vago" | "impacto_orcamentario" | "duplicidade"],
   "flaws": [
@@ -88,6 +89,54 @@ const VALID_RISKS = new Set([
   "duplicidade",
 ]);
 
+const CANONICAL_NEIGHBORHOODS = [
+  "Centro",
+  "Bom Fim",
+  "Élbio Vargas",
+  "Passo da Lagoa",
+  "Independência",
+  "Vila Rocha",
+  "São Clemente",
+  "Santa Clara",
+  "Medianeira",
+  "Menino Jesus",
+  "Vila Mariana",
+  "Três de Outubro",
+  "Bela Vista",
+  "Santa Helena",
+  "Vila Maria",
+  "Cohab",
+  "Bairro Brasil",
+  "Esplanada",
+  "Prado",
+  "Vila Nova",
+  "Santo Antônio",
+  "Mato Grosso",
+  "Jardim das Hortênsias",
+  "Vila Militar",
+  "Fortaleza",
+  "Beira Rio",
+  "Cazuza Ferreira",
+  "Tiaraju",
+  "Batovi",
+  "Vacacaí",
+  "Pau Fincado",
+  "Zona Rural / Interior",
+];
+
+function normalizeCanonicalNeighborhood(raw: unknown): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const clean = raw.trim();
+  if (!clean || clean.toLowerCase() === "null" || clean.toLowerCase() === "nenhum") return null;
+  const norm = clean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const stripped = norm.replace(/^(bairro|vila|distrito|localidade)\s+/, "").trim();
+  for (const canonical of CANONICAL_NEIGHBORHOODS) {
+    const cNorm = canonical.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (cNorm === norm || cNorm === stripped) return canonical;
+  }
+  return null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
@@ -147,6 +196,120 @@ Deno.serve(async (req: Request) => {
     const minSpacingMs = Math.ceil(60000 / safeRpm);
 
     const body = await req.json().catch(() => ({}));
+
+    // Fast batch mode: classify neighborhood for up to 30 propositions in a single AI call
+    if (body?.mode === "neighborhood_batch") {
+      const requestedIds: string[] = Array.isArray(body?.proposition_ids)
+        ? body.proposition_ids.map(String).slice(0, 30)
+        : [];
+      const limit = Math.min(30, Math.max(1, Number(body?.limit || 25)));
+
+      let bQuery = adminClient
+        .from("propositions")
+        .select("id, proposition_type, number, year, summary")
+        .is("neighborhood", null);
+
+      if (requestedIds.length > 0) {
+        bQuery = bQuery.in("id", requestedIds);
+      } else {
+        bQuery = bQuery.order("year", { ascending: false }).order("presentation_date", { ascending: false }).limit(limit);
+      }
+
+      const { data: batchRows, error: bErr } = await bQuery;
+      if (bErr) throw bErr;
+
+      const items = batchRows || [];
+      if (items.length === 0) {
+        return new Response(
+          JSON.stringify({ ok: true, processed: 0, matched: 0, updated: [] }),
+          { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+        );
+      }
+
+      const batchSystemPrompt = `Você é um especialista em geografia urbana e rural de São Gabriel (RS).
+Receberá uma lista de proposições da Câmara Municipal de São Gabriel (RS) e deve identificar se cada proposição se refere a um bairro ou localidade específica de São Gabriel.
+
+LISTA OFICIAL DE BAIRROS/LOCALIDADES PERMITIDOS:
+${CANONICAL_NEIGHBORHOODS.join(", ")}
+
+REGRAS ESTRITAS:
+1. Retorne EXCLUSIVAMENTE um JSON válido no formato: {"results": [{"id": "<id>", "neighborhood": "<nome exato da lista ou null>"}]}
+2. Atribua um bairro/localidade SOMENTE se a ementa citar explicitamente o bairro, vila, distrito, localidade rural, estrada rural, ou uma rua/praça/escola/ESF/posto de saúde claramente localizada naquele bairro de São Gabriel.
+3. Se a proposição for de abrangência municipal geral (toda a cidade, servidores, orçamento geral, homenagens sem localidade, datas comemorativas), retorne "neighborhood": null.
+4. Nunca invente bairros fora da lista oficial. Na dúvida, retorne null.`;
+
+      const compactList = items.map((p) => ({
+        id: p.id,
+        ref: `${p.proposition_type} ${p.number}/${p.year}`,
+        ementa: String(p.summary || "").slice(0, 320),
+      }));
+
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${nvidiaKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          max_tokens: 1800,
+          chat_template_kwargs: { enable_thinking: false },
+          messages: [
+            { role: "system", content: batchSystemPrompt },
+            { role: "user", content: JSON.stringify(compactList) },
+          ],
+        }),
+      });
+
+      if (!resp.ok) {
+        const errTxt = await resp.text();
+        throw new Error(`NVIDIA HTTP ${resp.status}: ${errTxt.slice(0, 180)}`);
+      }
+
+      const aiResp = await resp.json();
+      const content = aiResp?.choices?.[0]?.message?.content || "";
+      const parsed = extractJsonObject(content);
+      const rawResults = Array.isArray(parsed.results) ? parsed.results : [];
+
+      const validIds = new Set(items.map((i) => String(i.id)));
+      const toUpdate: Array<{ id: string; neighborhood: string }> = [];
+
+      for (const r of rawResults) {
+        if (!r || typeof r !== "object") continue;
+        const rec = r as Record<string, unknown>;
+        const id = String(rec.id || "");
+        if (!validIds.has(id)) continue;
+        const norm = normalizeCanonicalNeighborhood(rec.neighborhood);
+        if (norm) {
+          toUpdate.push({ id, neighborhood: norm });
+        }
+      }
+
+      const updated: Array<{ id: string; neighborhood: string }> = [];
+      await Promise.all(
+        toUpdate.map(async (u) => {
+          const { error: uErr } = await adminClient
+            .from("propositions")
+            .update({ neighborhood: u.neighborhood })
+            .eq("id", u.id)
+            .is("neighborhood", null);
+          if (!uErr) updated.push(u);
+        })
+      );
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          processed: items.length,
+          matched: updated.length,
+          updated,
+          model,
+        }),
+        { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+      );
+    }
+
     const propositionId = body?.proposition_id ? String(body.proposition_id) : null;
     const force = Boolean(body?.force);
     const normativeOnly = body?.normative_only !== false; // default true: prioritize PL, PLC, Emendas, Decretos, Resoluções, Anteprojetos
@@ -241,6 +404,9 @@ Ementa/Texto: ${p.summary}`;
           ? parsed.risk_flags.map((r) => String(r).toLowerCase()).filter((r) => VALID_RISKS.has(r))
           : [];
         const themeStr = String(parsed.theme || "Administração e Transparência").slice(0, 60);
+        const aiNeighborhood = normalizeCanonicalNeighborhood(parsed.neighborhood);
+        const existingNeighborhood = normalizeCanonicalNeighborhood(p.neighborhood);
+        const resolvedNeighborhood = existingNeighborhood || aiNeighborhood || p.neighborhood || null;
 
         const { error: updErr } = await adminClient
           .from("propositions")
@@ -250,6 +416,7 @@ Ementa/Texto: ${p.summary}`;
             relevance_reason: String(parsed.relevance_reason || ""),
             theme: themeStr,
             ai_theme: themeStr,
+            neighborhood: resolvedNeighborhood,
             ai_plain_summary: String(parsed.plain_summary || ""),
             ai_summary: String(parsed.plain_summary || ""),
             ai_pocket_impact: pocketImpact,

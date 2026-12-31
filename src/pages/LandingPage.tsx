@@ -14,6 +14,7 @@ import {
   Sparkles,
   Wallet,
   Megaphone,
+  MapPin,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { CouncilorStats, Proposition } from '../types/database'
@@ -258,6 +259,13 @@ export function LandingPage() {
               desc: 'Relate problemas do seu bairro com foto, protocolo e prazo.',
               icon: Megaphone,
               tone: 'bg-rose-50 text-rose-700',
+            },
+            {
+              to: '/bairros',
+              title: 'Projetos por Bairro',
+              desc: 'Mapa, dossiê por bairro, vereadores atuantes e cruzamento com o Voz da Rua.',
+              icon: MapPin,
+              tone: 'bg-teal-50 text-teal-700',
             },
             {
               to: '/diarias',
