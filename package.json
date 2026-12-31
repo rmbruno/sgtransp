@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
+    "@types/three": "^0.188.0",
     "clsx": "^2.1.1",
     "fflate": "^0.8.4",
     "lucide-react": "^1.94.0",
@@ -20,7 +21,8 @@
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
-    "tailwind-merge": "^3.7.3"
+    "tailwind-merge": "^3.7.3",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

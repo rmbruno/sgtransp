@@ -26,13 +26,13 @@ import {
 import { supabase } from '../lib/supabase'
 import {
   SG_CENTER,
-  SG_ICONIC_3D_GEOJSON,
   SG_LANDMARKS,
   getNeighborhoodCoords,
   jitterCoordsById,
   normalizeGeoKey,
   type SgLandmark,
 } from '../lib/sgGeo'
+import { createSgLandmarks3DLayer, type SgLandmarks3DController } from '../lib/sgLandmarks3D'
 import { formatDateBR } from '../lib/format'
 import type { CivicReport } from '../types/database'
 
@@ -81,6 +81,7 @@ const REPORT_STATUS_STYLE: Record<string, { label: string; bg: string; badge: st
 export function Map3DPage() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
+  const landmarks3DRef = useRef<SgLandmarks3DController | null>(null)
   const markersRef = useRef<maplibregl.Marker[]>([])
 
   const [propositions, setPropositions] = useState<MapProposition[]>([])
@@ -285,27 +286,11 @@ export function Map3DPage() {
         map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true)
       }
 
-      // 5. Stylized 3D Iconic Landmarks (Câmara, Anexo, Prefeitura, Igreja Matriz com Torre)
-      if (!map.getSource('sg-iconic-buildings')) {
-        map.addSource('sg-iconic-buildings', {
-          type: 'geojson',
-          data: SG_ICONIC_3D_GEOJSON,
-        })
-      }
-      if (!map.getLayer('sg-iconic-buildings-3d')) {
-        map.addLayer({
-          id: 'sg-iconic-buildings-3d',
-          type: 'fill-extrusion',
-          source: 'sg-iconic-buildings',
-          minzoom: 12.5,
-          paint: {
-            'fill-extrusion-color': ['get', 'color'],
-            'fill-extrusion-height': ['get', 'height'],
-            'fill-extrusion-base': ['get', 'base'],
-            'fill-extrusion-vertical-gradient': true,
-            'fill-extrusion-opacity': 0.96,
-          },
-        })
+      // 5. Phase 2: Handcrafted Low-Poly 3D Iconic Landmarks (Three.js — Câmara, Prefeitura, Matriz & Praça)
+      if (!map.getLayer('sg-landmarks-threejs')) {
+        const ctrl = createSgLandmarks3DLayer()
+        landmarks3DRef.current = ctrl
+        map.addLayer(ctrl.layer)
       }
       setMapReady(true)
     })
@@ -330,6 +315,7 @@ export function Map3DPage() {
     if (map.getSource('sg-terrain-dem')) {
       map.setTerrain(is3D ? { source: 'sg-terrain-dem', exaggeration: 1.45 } : null)
     }
+    landmarks3DRef.current?.setVisible(is3D)
     map.easeTo({
       pitch: is3D ? 58 : 0,
       bearing: is3D ? -18 : 0,
@@ -415,6 +401,7 @@ export function Map3DPage() {
     }
 
     // Directional Sun & Sky Atmosphere
+    landmarks3DRef.current?.setTheme(theme)
     try {
       map.setLight(
         isSun
