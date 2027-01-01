@@ -18,10 +18,12 @@ import {
   Megaphone,
   Landmark,
   MapPin,
+  FileSearch,
 } from 'lucide-react'
 import { AdminVozDaRuaTab } from '../components/AdminVozDaRuaTab'
 import { AdminDuodecimoTab } from '../components/AdminDuodecimoTab'
 import { AdminBairrosTab } from '../components/AdminBairrosTab'
+import { AdminPortariasTab } from '../components/AdminPortariasTab'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import {
@@ -51,7 +53,7 @@ export function AdminPage() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const [tab, setTab] = useState<'autonomo' | 'voz_da_rua' | 'bairros' | 'duodecimo' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
+  const [tab, setTab] = useState<'autonomo' | 'voz_da_rua' | 'bairros' | 'duodecimo' | 'portarias' | 'sessoes' | 'ia' | 'importar' | 'estrutura' | 'cadastro' | 'config' | 'logs'>('autonomo')
   const [syncYears, setSyncYears] = useState<number[]>([2024, 2025, 2026])
   const [syncingAuto, setSyncingAuto] = useState(false)
 
@@ -1023,6 +1025,7 @@ export function AdminPage() {
           { id: 'voz_da_rua', label: 'Voz da Rua (Moderação)', icon: Megaphone },
           { id: 'bairros', label: 'Curadoria de Bairros', icon: MapPin },
           { id: 'duodecimo', label: 'Duodécimo & Devoluções', icon: Landmark },
+          { id: 'portarias', label: 'Portarias & Pessoal', icon: FileSearch },
           { id: 'sessoes', label: 'Sessões & Presenças', icon: CalendarCheck },
           { id: 'ia', label: 'IA NVIDIA (40 RPM)', icon: Sparkles },
           { id: 'importar', label: 'Importar CSV (Backup)', icon: Upload },
@@ -1048,6 +1051,9 @@ export function AdminPage() {
       </div>
 
       {tab === 'duodecimo' && <AdminDuodecimoTab />}
+      {tab === 'portarias' && (
+        <AdminPortariasTab councilors={councilors} onApplied={() => loadAdminData()} />
+      )}
       {tab === 'bairros' && <AdminBairrosTab />}
 
       {tab === 'autonomo' && (
