@@ -9,14 +9,27 @@ import {
   MapPin,
   Wallet,
   AlertTriangle,
+  Clock,
+  CheckCircle2,
+  ClipboardList,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Councilor, Proposition, PropositionVote } from '../types/database'
 import { normalizeName, PROPOSITION_STATUS_LABELS } from '../lib/format'
 import { slugifyNeighborhood } from '../lib/neighborhoods'
+import { classifyLifecycleFamily, getPropositionLifecycle } from '../lib/propositionLifecycle'
 import { PropositionXRayCard } from '../components/PropositionXRayCard'
 
-type QuickMode = 'LEIS' | 'IA' | 'BOLSO' | 'BRECHAS' | 'FISCAL' | 'TODOS'
+type QuickMode =
+  | 'LEIS'
+  | 'PROVIDENCIAS'
+  | 'VENCIDOS'
+  | 'ATENDIDOS'
+  | 'IA'
+  | 'BOLSO'
+  | 'BRECHAS'
+  | 'FISCAL'
+  | 'TODOS'
 
 const ORACLE_SUGGESTIONS = [
   { label: 'Impostos e taxas', query: 'imposto taxa iptu isencao tributo' },
@@ -88,7 +101,26 @@ export function PropositionsPage() {
         (Array.isArray(p.ai_flaws) && p.ai_flaws.length > 0)
     ).length
     const fiscal = propositions.filter((p) => p.category === 'fiscalizacao').length
-    return { leis, ia, bolso, brechas, fiscal, todos: propositions.length }
+    const providencias = propositions.filter(
+      (p) => classifyLifecycleFamily(p.proposition_type) === 'indicacao'
+    ).length
+    const vencidos = propositions.filter(
+      (p) => getPropositionLifecycle(p).deadlineStatus === 'overdue'
+    ).length
+    const atendidos = propositions.filter(
+      (p) => getPropositionLifecycle(p).deadlineStatus === 'completed'
+    ).length
+    return {
+      leis,
+      providencias,
+      vencidos,
+      atendidos,
+      ia,
+      bolso,
+      brechas,
+      fiscal,
+      todos: propositions.length,
+    }
   }, [propositions])
 
   const filtered = useMemo(() => {
@@ -100,6 +132,15 @@ export function PropositionsPage() {
 
     const list = propositions.filter((p) => {
       if (quickMode === 'LEIS' && p.category !== 'normativa') return false
+      if (quickMode === 'PROVIDENCIAS' && classifyLifecycleFamily(p.proposition_type) !== 'indicacao') {
+        return false
+      }
+      if (quickMode === 'VENCIDOS' && getPropositionLifecycle(p).deadlineStatus !== 'overdue') {
+        return false
+      }
+      if (quickMode === 'ATENDIDOS' && getPropositionLifecycle(p).deadlineStatus !== 'completed') {
+        return false
+      }
       if (quickMode === 'IA' && !p.ai_analyzed_at) return false
       if (
         quickMode === 'BOLSO' &&
@@ -251,10 +292,13 @@ export function PropositionsPage() {
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-3">
         {[
           { id: 'LEIS' as const, label: `PL / PLC / Emendas (${counts.leis})`, icon: FileText },
+          { id: 'PROVIDENCIAS' as const, label: `Indicações / Providências (${counts.providencias})`, icon: ClipboardList },
+          { id: 'VENCIDOS' as const, label: `Parados / Prazo Vencido (${counts.vencidos})`, icon: Clock },
+          { id: 'ATENDIDOS' as const, label: `Virou Lei / Atendidos (${counts.atendidos})`, icon: CheckCircle2 },
+          { id: 'FISCAL' as const, label: `Fiscalização (${counts.fiscal})`, icon: Search },
           { id: 'IA' as const, label: `Com Raio-X IA (${counts.ia})`, icon: Sparkles },
           { id: 'BOLSO' as const, label: `Afeta o Bolso (${counts.bolso})`, icon: Wallet },
           { id: 'BRECHAS' as const, label: `Com Alertas (${counts.brechas})`, icon: AlertTriangle },
-          { id: 'FISCAL' as const, label: `Fiscalização (${counts.fiscal})`, icon: Search },
           { id: 'TODOS' as const, label: `Todas (${counts.todos})`, icon: FileText },
         ].map(({ id, label, icon: Icon }) => (
           <button
