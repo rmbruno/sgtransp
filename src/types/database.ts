@@ -185,8 +185,19 @@ export interface Proposition {
   enacted_law_number?: string | null
   enacted_law_date?: string | null
   enacted_law_url?: string | null
+  execution_status?: 'aguardando_oficio' | 'enviado_prefeitura' | 'em_execucao' | 'atendido' | 'sem_resposta' | null
+  execution_note?: string | null
+  execution_updated_at?: string | null
   ai_analyzed_at: string | null
   ai_model: string | null
+  created_at: string
+}
+
+export interface PropositionCitizenCheck {
+  id: string
+  proposition_id: string
+  voter_hash: string
+  check_status: 'resolvido' | 'pendente'
   created_at: string
 }
 

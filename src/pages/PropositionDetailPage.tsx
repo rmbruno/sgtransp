@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink, FileText, Sparkles } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Councilor, Proposition, PropositionVote } from '../types/database'
 import { PropositionXRayCard } from '../components/PropositionXRayCard'
+import { PropositionLifecycleCard } from '../components/PropositionLifecycleCard'
 
 export function PropositionDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -82,6 +83,8 @@ export function PropositionDetailPage() {
         defaultExpanded
         hideDetailLink
       />
+
+      <PropositionLifecycleCard proposition={proposition} />
 
       {proposition.enacted_law_url && (
         <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">

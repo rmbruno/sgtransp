@@ -15,8 +15,10 @@ import {
   Wallet,
   Scale,
   ArrowUpRight,
+  Clock,
 } from 'lucide-react'
 import type { Proposition, PropositionVote } from '../types/database'
+import { getPropositionLifecycle } from '../lib/propositionLifecycle'
 import {
   formatDateBR,
   getOrCreateVoterHash,
@@ -84,6 +86,15 @@ export function PropositionXRayCard({
   const riskFlags = Array.isArray(p.ai_risk_flags) ? p.ai_risk_flags : []
   const flaws = Array.isArray(p.ai_flaws) ? p.ai_flaws : []
   const hasAi = Boolean(p.ai_analyzed_at || p.ai_plain_summary || flaws.length > 0)
+  const life = getPropositionLifecycle(p)
+  const lifePillClass =
+    life.deadlineStatus === 'completed'
+      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+      : life.deadlineStatus === 'overdue'
+        ? 'bg-rose-50 text-rose-800 border-rose-200'
+        : life.deadlineStatus === 'warning'
+          ? 'bg-amber-50 text-amber-900 border-amber-200'
+          : 'bg-slate-50 text-slate-600 border-slate-200'
 
   async function handleShareWhatsApp() {
     const shareUrl = `${window.location.origin}/proposicoes/${p.id}`
@@ -172,6 +183,15 @@ export function PropositionXRayCard({
           {st && (
             <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${st.color}`}>
               {st.label}
+            </span>
+          )}
+          {life.family !== 'homenagem' && (
+            <span
+              title={life.bindingBadge}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${lifePillClass}`}
+            >
+              <Clock className="h-2.5 w-2.5" />
+              {life.deadlineLabel}
             </span>
           )}
           {p.neighborhood && (
