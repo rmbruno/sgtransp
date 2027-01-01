@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, ArrowUpRight, SlidersHorizontal, Plane, FileText, CalendarX2, ThumbsUp } from 'lucide-react'
+import { Search, ArrowUpRight, SlidersHorizontal, Plane, FileText, CalendarX2, ThumbsUp, Users } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Councilor, CouncilorPopularityStats } from '../types/database'
 import { formatBRL, formatNumber, getInitials } from '../lib/format'
@@ -26,6 +26,12 @@ interface AttLite {
   status: string
 }
 
+interface StaffLite {
+  councilor_id: string | null
+  assignment_type: 'gabinete' | 'orgao_presidido' | 'indicacao_setor' | 'setor_casa'
+  gross_salary: number | null
+}
+
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   em_exercicio: { label: 'Em exercício', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   afastado: { label: 'Afastado', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -39,11 +45,12 @@ export function CouncilorsPage() {
   const [propsData, setPropsData] = useState<PropLite[]>([])
   const [diariasData, setDiariasData] = useState<DiariaLite[]>([])
   const [attData, setAttData] = useState<AttLite[]>([])
+  const [staffData, setStaffData] = useState<StaffLite[]>([])
   const [popMap, setPopMap] = useState<Map<string, CouncilorPopularityStats>>(new Map())
   const [year, setYear] = useState<'TODOS' | '2026' | '2025' | '2024' | '2023' | '2022' | '2021'>('2026')
   const [statusFilter, setStatusFilter] = useState<'TODOS' | 'ATIVOS' | 'AFASTADOS' | '2024'>('TODOS')
   const [partyFilter, setPartyFilter] = useState('TODOS')
-  const [sortBy, setSortBy] = useState<'normative' | 'popularity' | 'rejection' | 'diarias' | 'total' | 'name'>('normative')
+  const [sortBy, setSortBy] = useState<'normative' | 'popularity' | 'rejection' | 'team' | 'diarias' | 'total' | 'name'>('normative')
   const [search, setSearch] = useState('')
   const [showFilters, setShowFilters] = useState(false)
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({})
@@ -56,11 +63,17 @@ export function CouncilorsPage() {
       supabase.from('diarias').select('councilor_id, year, amount_net, amount_returned').limit(3000),
       supabase.from('session_attendance').select('councilor_id, session_date, status').limit(4000),
       supabase.from('councilor_popularity_stats').select('*'),
-    ]).then(([cRes, pRes, dRes, aRes, popRes]) => {
+      supabase
+        .from('staff_members')
+        .select('councilor_id, assignment_type, gross_salary')
+        .eq('is_active', true)
+        .not('councilor_id', 'is', null),
+    ]).then(([cRes, pRes, dRes, aRes, popRes, stRes]) => {
       setCouncilors((cRes.data as Councilor[]) || [])
       setPropsData((pRes.data as PropLite[]) || [])
       setDiariasData((dRes.data as DiariaLite[]) || [])
       setAttData((aRes.data as AttLite[]) || [])
+      setStaffData((stRes.data as StaffLite[]) || [])
       const pm = new Map<string, CouncilorPopularityStats>()
       for (const row of (popRes.data as CouncilorPopularityStats[]) || []) {
         pm.set(row.councilor_id, row)
@@ -106,11 +119,23 @@ export function CouncilorsPage() {
       aMap.set(a.councilor_id, (aMap.get(a.councilor_id) || 0) + 1)
     }
 
+    const sMap = new Map<string, { gab: number; extra: number; total: number; monthlyGross: number }>()
+    for (const s of staffData) {
+      if (!s.councilor_id) continue
+      const cur = sMap.get(s.councilor_id) || { gab: 0, extra: 0, total: 0, monthlyGross: 0 }
+      cur.total++
+      if (s.assignment_type === 'gabinete') cur.gab++
+      else cur.extra++
+      cur.monthlyGross += Number(s.gross_salary || 0)
+      sMap.set(s.councilor_id, cur)
+    }
+
     return councilors.map((c) => {
       const p = pMap.get(c.id) || { total: 0, normative: 0, highRel: 0 }
       const d = dMap.get(c.id) || { net: 0, returned: 0, count: 0 }
       const absences = aMap.get(c.id) || 0
       const popularity = popMap.get(c.id) || null
+      const team = sMap.get(c.id) || { gab: 0, extra: 0, total: 0, monthlyGross: 0 }
       return {
         ...c,
         yearPropsTotal: p.total,
@@ -120,9 +145,10 @@ export function CouncilorsPage() {
         yearDiariasCount: d.count,
         yearAbsences: absences,
         popularity,
+        team,
       }
     })
-  }, [councilors, propsData, diariasData, attData, popMap, year])
+  }, [councilors, propsData, diariasData, attData, staffData, popMap, year])
 
   const statusCounts = useMemo(() => {
     const ativos = enriched.filter((c) => c.status === 'em_exercicio').length
@@ -165,6 +191,10 @@ export function CouncilorsPage() {
           const diff = Number(b.popularity?.rejection_pct || 0) - Number(a.popularity?.rejection_pct || 0)
           if (diff !== 0) return diff
           return (b.popularity?.total_votes || 0) - (a.popularity?.total_votes || 0)
+        }
+        if (sortBy === 'team') {
+          if (b.team.total !== a.team.total) return b.team.total - a.team.total
+          return b.team.monthlyGross - a.team.monthlyGross
         }
         if (sortBy === 'normative') {
           if (b.yearPropsNormative !== a.yearPropsNormative) return b.yearPropsNormative - a.yearPropsNormative
@@ -289,6 +319,7 @@ export function CouncilorsPage() {
             <option value="normative">Ordenar: Mais Projetos Normativos ({year === 'TODOS' ? '24–26' : year})</option>
             <option value="popularity">Ordenar: Maior Aprovação Popular (Votos)</option>
             <option value="rejection">Ordenar: Maior Rejeição Popular (Votos)</option>
+            <option value="team">Ordenar: Maior Equipe / Custo de Gabinete</option>
             <option value="total">Ordenar: Mais Proposições Totais ({year === 'TODOS' ? '24–26' : year})</option>
             <option value="diarias">Ordenar: Maior Gasto em Diárias ({year === 'TODOS' ? '24–26' : year})</option>
             <option value="name">Ordenar: Nome (A–Z)</option>
@@ -375,6 +406,26 @@ export function CouncilorsPage() {
                       </p>
                     </div>
                   </div>
+                  {/* Equipe / Assessores Vinculados (Gabinete + Órgão/Indicação) */}
+                  {c.team.total > 0 && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-slate-700">
+                        <Users className="h-3 w-3 text-[#0F2942]" />
+                        {c.team.gab} gab.
+                        {c.team.extra > 0 && (
+                          <span className="rounded bg-indigo-100 text-indigo-800 px-1 py-0.5 text-[10px] font-extrabold">
+                            +{c.team.extra} órgão/setor
+                          </span>
+                        )}
+                      </span>
+                      {c.team.monthlyGross > 0 && (
+                        <span className="font-extrabold text-emerald-700">
+                          {formatBRL(c.team.monthlyGross)}/mês
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Popularity Strip (when councilor has votes) */}
                   {c.popularity && c.popularity.total_votes > 0 && (
                     <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white px-2.5 py-1.5 text-[11px]">

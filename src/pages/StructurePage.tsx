@@ -155,6 +155,43 @@ export function StructurePage() {
     return map
   }, [diarias, yearNum])
 
+  // Raio-X automático dos CCs: Cota base (15 × 3 = 45) vs Extras sob a caneta da Presidência/Mesa
+  const ccPowerSummary = useMemo(() => {
+    const nonElected = staff.filter((s) => s.employment_type !== 'vereador')
+    const allCC = nonElected.filter((s) => s.employment_type === 'comissionado')
+    const allEf = nonElected.filter((s) => s.employment_type === 'efetivo')
+
+    const gabCC = allCC.filter((s) => s.assignment_type === 'gabinete')
+    const orgaoCC = allCC.filter((s) => s.assignment_type === 'orgao_presidido')
+    const indCC = allCC.filter((s) => s.assignment_type === 'indicacao_setor')
+    const setorCC = allCC.filter((s) => s.assignment_type === 'setor_casa')
+
+    const sumGross = (arr: StaffMember[]) =>
+      arr.reduce((acc, s) => acc + Number(s.gross_salary || 0), 0)
+
+    const extrasCC = [...orgaoCC, ...indCC, ...setorCC]
+    const extrasMonthly = sumGross(extrasCC)
+    const ratioCcPerEf = allEf.length > 0 ? allCC.length / allEf.length : allCC.length
+    const boardCouncilors = councilors.filter(
+      (c) => c.status === 'em_exercicio' && Boolean(c.board_role)
+    )
+
+    return {
+      totalCC: allCC.length,
+      totalEf: allEf.length,
+      ratioCcPerEf,
+      gabCount: gabCC.length,
+      gabMonthly: sumGross(gabCC),
+      orgaoCount: orgaoCC.length,
+      indCount: indCC.length,
+      setorCount: setorCC.length,
+      extrasCount: extrasCC.length,
+      extrasMonthly,
+      extrasAnnualEst: extrasMonthly * 13.33,
+      boardCouncilors,
+    }
+  }, [staff, councilors])
+
   const officialCargoSummary = useMemo(() => {
     const rows = payroll.filter((p) => p.external_hash?.startsWith('pronim-cargo-2026-11-'))
     return rows
@@ -471,6 +508,81 @@ export function StructurePage() {
               <span className="text-slate-600 truncate">
                 Estagiários: <strong className="text-slate-900">{formatBRL(payrollSummary.estagiario)}</strong>
               </span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Raio-X dos CCs: Cota de Gabinete (3/Vereador) × Cargos sob a Caneta da Presidência & Mesa Diretora */}
+      {!loading && ccPowerSummary.totalCC > 0 && (
+        <section className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/70 via-white to-slate-50 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-900">
+                <Shield className="h-3.5 w-3.5 text-amber-600" />
+                Raio-X dos Cargos em Comissão (CC) • Cota Base × Presidência/Mesa
+              </span>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                {ccPowerSummary.totalCC} Comissionados vs. {ccPowerSummary.totalEf} Efetivos Concursados (
+                {ccPowerSummary.ratioCcPerEf.toFixed(1)} CCs por concursado)
+              </h2>
+            </div>
+            <span className="rounded-full bg-amber-100 border border-amber-200 px-3 py-1 text-[11px] font-extrabold text-amber-900">
+              {ccPowerSummary.extrasCount} CCs fora de gabinete
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 space-y-1">
+              <p className="text-[10px] font-bold uppercase text-slate-500">
+                Cota Base de Gabinetes (15 × 3 = 45)
+              </p>
+              <p className="text-xl font-extrabold text-[#0F2942]">
+                {ccPowerSummary.gabCount} <span className="text-xs font-semibold text-slate-400">ocupados</span>
+              </p>
+              <p className="text-[11px] text-emerald-700 font-bold">
+                {formatBRL(ccPowerSummary.gabMonthly)}/mês
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 p-3.5 space-y-1">
+              <p className="text-[10px] font-bold uppercase text-amber-900">
+                CCs Extras sob Livre Nomeação da Presidência
+              </p>
+              <p className="text-xl font-extrabold text-amber-950">
+                {ccPowerSummary.extrasCount}{' '}
+                <span className="text-xs font-semibold text-amber-800/80">
+                  ({ccPowerSummary.orgaoCount} órgão + {ccPowerSummary.setorCount + ccPowerSummary.indCount} setores)
+                </span>
+              </p>
+              <p className="text-[11px] text-amber-900 font-bold">
+                {formatBRL(ccPowerSummary.extrasMonthly)}/mês (~{formatBRL(ccPowerSummary.extrasAnnualEst)}/ano)
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase text-slate-500">
+                Mesa Diretora Atual (Caneta da Casa)
+              </p>
+              {ccPowerSummary.boardCouncilors.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {ccPowerSummary.boardCouncilors.map((bc) => (
+                    <Link
+                      key={bc.id}
+                      to={`/vereadores/${bc.slug}`}
+                      className="rounded-lg bg-[#0F2942]/8 hover:bg-[#0F2942]/15 px-2 py-1 text-[11px] font-bold text-[#0F2942]"
+                    >
+                      {bc.parliamentary_name}{' '}
+                      <span className="font-normal text-slate-500">({bc.board_role})</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">Composição sincronizada via API oficial.</p>
+              )}
+              <p className="text-[10px] text-slate-500 leading-snug">
+                CCs em setores administrativos (RH, Diretoria, Anexo) não possuem vínculo formal a gabinete individual no Pronim-TB — respondem à nomeação da Presidência.
+              </p>
             </div>
           </div>
         </section>
@@ -1017,6 +1129,32 @@ export function StructurePage() {
                       </p>
                     </div>
                   </div>
+
+                  {/* Barra visual Efetivos Concursados × Cargos em Comissão (CC) */}
+                  {sec.list.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="h-2 w-full rounded-full overflow-hidden flex bg-slate-100">
+                        <div
+                          className="bg-emerald-600 h-full"
+                          style={{ width: `${(sec.efCount / sec.list.length) * 100}%` }}
+                          title={`Efetivos: ${sec.efCount}`}
+                        />
+                        <div
+                          className="bg-amber-500 h-full"
+                          style={{ width: `${(sec.ccCount / sec.list.length) * 100}%` }}
+                          title={`CCs: ${sec.ccCount}`}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold">
+                        <span className="text-emerald-700">
+                          {Math.round((sec.efCount / sec.list.length) * 100)}% Efetivos
+                        </span>
+                        <span className="text-amber-700">
+                          {Math.round((sec.ccCount / sec.list.length) * 100)}% CCs
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   <ul className="space-y-1.5">
                     {sec.list.map((s) => (
