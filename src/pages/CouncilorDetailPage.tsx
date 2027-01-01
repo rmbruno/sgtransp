@@ -12,16 +12,23 @@ import {
   CalendarCheck,
   Sparkles,
   Megaphone,
+  ThumbsUp,
+  ThumbsDown,
+  Share2,
+  Check,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type {
   AttendanceWithDiaria,
   CivicReport,
+  CouncilorPopularityStats,
   CouncilorStats,
   Diaria,
   Proposition,
   PropositionVote,
+  PropositionVoteTotal,
 } from '../types/database'
+import { getPopularityBadge } from '../lib/popularity'
 import {
   ATTENDANCE_STATUS_META,
   DIARIA_STATUS_LABELS,
@@ -64,6 +71,9 @@ export function CouncilorDetailPage() {
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [staff, setStaff] = useState<StaffRow[]>([])
   const [civicReports, setCivicReports] = useState<Pick<CivicReport, 'id' | 'protocol' | 'category' | 'neighborhood' | 'address_reference' | 'status' | 'created_at'>[]>([])
+  const [popularity, setPopularity] = useState<CouncilorPopularityStats | null>(null)
+  const [votedProps, setVotedProps] = useState<PropositionVoteTotal[]>([])
+  const [copiedPop, setCopiedPop] = useState(false)
   const [chamberPayroll, setChamberPayroll] = useState<{ year: number; employment_type: string; gross_salary: number }[]>([])
   const [aiBulletin, setAiBulletin] = useState<{
     ai_bulletin: string | null
@@ -90,7 +100,7 @@ export function CouncilorDetailPage() {
       setCouncilor(c)
 
       if (c) {
-        const [pRes, aRes, dRes, cmRes, stRes, payRes, bRes, crRes] = await Promise.all([
+        const [pRes, aRes, dRes, cmRes, stRes, payRes, bRes, crRes, popRes, vpRes] = await Promise.all([
           supabase
             .from('propositions')
             .select('*')
@@ -132,10 +142,23 @@ export function CouncilorDetailPage() {
             .eq('linked_councilor_id', c.id)
             .order('created_at', { ascending: false })
             .limit(20),
+          supabase
+            .from('councilor_popularity_stats')
+            .select('*')
+            .eq('councilor_id', c.id)
+            .maybeSingle(),
+          supabase
+            .from('proposition_vote_totals')
+            .select('*')
+            .eq('councilor_id', c.id)
+            .order('total_votes', { ascending: false })
+            .limit(25),
         ])
 
         const pList = (pRes.data as Proposition[]) || []
         setPropositions(pList)
+        setPopularity((popRes.data as CouncilorPopularityStats) || null)
+        setVotedProps((vpRes.data as PropositionVoteTotal[]) || [])
         setAttendance((aRes.data as AttendanceWithDiaria[]) || [])
         setDiarias((dRes.data as Diaria[]) || [])
         setCommissions((cmRes.data as unknown as CommissionRow[]) || [])
@@ -350,6 +373,162 @@ export function CouncilorDetailPage() {
           accent="amber"
         />
       </div>
+
+      {/* Termômetro Popular dos Projetos (baseado nos votos dos cidadãos) */}
+      {(() => {
+        const popBadge = getPopularityBadge(popularity)
+        const mostSupported = [...votedProps].sort(
+          (a, b) => Number(b.approval_pct) - Number(a.approval_pct) || b.apoio_votes - a.apoio_votes
+        )[0]
+        const mostRejected = [...votedProps]
+          .filter((vp) => vp.nao_apoio_votes > 0)
+          .sort((a, b) => Number(b.rejection_pct) - Number(a.rejection_pct) || b.nao_apoio_votes - a.nao_apoio_votes)[0]
+
+        const ressalvasPct =
+          popularity && popularity.total_votes > 0
+            ? Math.max(0, 100 - Number(popularity.approval_pct) - Number(popularity.rejection_pct))
+            : 0
+
+        return (
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 mb-6 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0F2942]">
+                  <ThumbsUp className="h-3.5 w-3.5 text-emerald-600" />
+                  Termômetro Popular dos Projetos
+                </span>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Índice calculado a partir das opiniões reais dos cidadãos nas matérias deste mandato (exceto homenagens).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${popBadge.className}`}>
+                  {popBadge.label}
+                </span>
+                {popularity && popularity.total_votes > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const lines = [
+                        `📊 *SG Transparente — Termômetro Popular: ${councilor.parliamentary_name} (${councilor.party})*`,
+                        `• Nota Popular: *${Number(popularity.popularity_score).toFixed(1)}/10* (${formatNumber(popularity.total_votes)} votos em ${popularity.voted_propositions_count} matérias)`,
+                        `• Apoio: ${Number(popularity.approval_pct).toFixed(0)}% | Ressalvas: ${ressalvasPct.toFixed(0)}% | Não apoio: ${Number(popularity.rejection_pct).toFixed(0)}%`,
+                        '',
+                        `Veja os projetos e dê sua opinião: ${window.location.href}`,
+                      ]
+                      await navigator.clipboard.writeText(lines.join('\n'))
+                      setCopiedPop(true)
+                      setTimeout(() => setCopiedPop(false), 2500)
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                  >
+                    {copiedPop ? <Check className="h-3 w-3" /> : <Share2 className="h-3 w-3" />}
+                    {copiedPop ? 'Copiado!' : 'Compartilhar'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {popularity && popularity.total_votes > 0 ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Nota Popular</p>
+                    <p className="text-xl font-extrabold text-[#0F2942] mt-0.5">
+                      {Number(popularity.popularity_score).toFixed(1)}
+                      <span className="text-xs font-semibold text-slate-400">/10</span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-emerald-700">Apoio</p>
+                    <p className="text-xl font-extrabold text-emerald-800 mt-0.5">
+                      {Number(popularity.approval_pct).toFixed(0)}%
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-rose-50/70 border border-rose-200/70 p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-rose-700">Não Apoio</p>
+                    <p className="text-xl font-extrabold text-rose-800 mt-0.5">
+                      {Number(popularity.rejection_pct).toFixed(0)}%
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Participação</p>
+                    <p className="text-xl font-extrabold text-slate-900 mt-0.5">
+                      {formatNumber(popularity.total_votes)}
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      em {popularity.voted_propositions_count}{' '}
+                      {popularity.voted_propositions_count === 1 ? 'matéria' : 'matérias'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3-color approval bar */}
+                <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-100">
+                  <div
+                    className="bg-emerald-500 h-full"
+                    style={{ width: `${Number(popularity.approval_pct)}%` }}
+                    title={`Apoio: ${popularity.apoio_votes}`}
+                  />
+                  <div
+                    className="bg-amber-400 h-full"
+                    style={{ width: `${ressalvasPct}%` }}
+                    title={`Ressalvas: ${popularity.ressalvas_votes}`}
+                  />
+                  <div
+                    className="bg-rose-500 h-full"
+                    style={{ width: `${Number(popularity.rejection_pct)}%` }}
+                    title={`Não apoio: ${popularity.nao_apoio_votes}`}
+                  />
+                </div>
+
+                {/* Projeto mais apoiado vs mais rejeitado */}
+                {(mostSupported || mostRejected) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {mostSupported && (
+                      <Link
+                        to={`/proposicoes/${mostSupported.proposition_id}`}
+                        className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 hover:border-emerald-400 p-3 space-y-1 transition-colors"
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-emerald-800 flex items-center gap-1">
+                          <ThumbsUp className="h-3 w-3" /> Projeto Mais Apoiado ({Number(mostSupported.approval_pct).toFixed(0)}%)
+                        </p>
+                        <p className="text-xs font-bold text-slate-900">
+                          {mostSupported.proposition_type} nº {mostSupported.number}/{mostSupported.year}
+                        </p>
+                        <p className="text-[11px] text-slate-600 line-clamp-2">
+                          {mostSupported.ai_plain_summary || mostSupported.summary}
+                        </p>
+                      </Link>
+                    )}
+                    {mostRejected && mostRejected.proposition_id !== mostSupported?.proposition_id && (
+                      <Link
+                        to={`/proposicoes/${mostRejected.proposition_id}`}
+                        className="rounded-xl border border-rose-200/80 bg-rose-50/40 hover:border-rose-400 p-3 space-y-1 transition-colors"
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-rose-800 flex items-center gap-1">
+                          <ThumbsDown className="h-3 w-3" /> Maior Rejeição ({Number(mostRejected.rejection_pct).toFixed(0)}%)
+                        </p>
+                        <p className="text-xs font-bold text-slate-900">
+                          {mostRejected.proposition_type} nº {mostRejected.number}/{mostRejected.year}
+                        </p>
+                        <p className="text-[11px] text-slate-600 line-clamp-2">
+                          {mostRejected.ai_plain_summary || mostRejected.summary}
+                        </p>
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Ainda não há votos populares registrados nos projetos deste vereador. Abra qualquer projeto abaixo e clique em{' '}
+                <strong>Apoio</strong>, <strong>Ressalvas</strong> ou <strong>Não apoio</strong> para iniciar o índice!
+              </p>
+            )}
+          </section>
+        )
+      })()}
 
       {/* Voz da Rua: Civic Demands Linked to This Councilor */}
       {civicReports.length > 0 && (

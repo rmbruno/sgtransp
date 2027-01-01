@@ -28,7 +28,7 @@ import {
   CalendarCheck,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import type { Councilor } from '../types/database'
+import type { Councilor, CouncilorPopularityStats } from '../types/database'
 import { formatBRL, formatNumber, getInitials } from '../lib/format'
 
 interface PropLite {
@@ -80,6 +80,7 @@ interface ComputedCouncilor {
   costPerBill: number | null
   realTeamCount: number
   realTeamMonthlyGross: number
+  popularity: CouncilorPopularityStats | null
   scores: {
     leis: number
     fiscalizacao: number
@@ -99,6 +100,7 @@ export function ComparePage() {
   const [attData, setAttData] = useState<AttLite[]>([])
   const [payrollData, setPayrollData] = useState<PayrollLite[]>([])
   const [staffData, setStaffData] = useState<{ councilor_id: string | null; gross_salary: number | null }[]>([])
+  const [popMap, setPopMap] = useState<Map<string, CouncilorPopularityStats>>(new Map())
   const [year, setYear] = useState<'2026' | '2025' | '2024' | '2023' | '2022' | '2021' | 'TODOS'>('2026')
   const [selectedIds, setSelectedIds] = useState<string[]>(['', '', ''])
   const [showMethod, setShowMethod] = useState(false)
@@ -130,7 +132,8 @@ export function ComparePage() {
         .select('councilor_id, gross_salary')
         .eq('is_active', true)
         .not('councilor_id', 'is', null),
-    ]).then(([cRes, pRes, dRes, aRes, payRes, stRes]) => {
+      supabase.from('councilor_popularity_stats').select('*'),
+    ]).then(([cRes, pRes, dRes, aRes, payRes, stRes, popRes]) => {
       const cList = (cRes.data as Councilor[]) || []
       setCouncilors(cList)
       setPropsData((pRes.data as PropLite[]) || [])
@@ -138,6 +141,11 @@ export function ComparePage() {
       setAttData((aRes.data as AttLite[]) || [])
       setPayrollData((payRes.data as PayrollLite[]) || [])
       setStaffData((stRes.data as { councilor_id: string | null; gross_salary: number | null }[]) || [])
+      const pm = new Map<string, CouncilorPopularityStats>()
+      for (const row of (popRes.data as CouncilorPopularityStats[]) || []) {
+        pm.set(row.councilor_id, row)
+      }
+      setPopMap(pm)
 
       const active = cList.filter((c) => c.status === 'em_exercicio')
       const base = active.length >= 2 ? active : cList
@@ -212,6 +220,7 @@ export function ComparePage() {
         costPerBill,
         realTeamCount,
         realTeamMonthlyGross,
+        popularity: popMap.get(c.id) || null,
       }
     })
 
@@ -252,7 +261,7 @@ export function ComparePage() {
     }
 
     return { computedList: computed, chamberAvg: avg }
-  }, [councilors, propsData, diariasData, attData, payrollData, staffData, year])
+  }, [councilors, propsData, diariasData, attData, payrollData, staffData, popMap, year])
 
   const selected = useMemo(() => {
     return selectedIds
@@ -343,6 +352,16 @@ export function ComparePage() {
       direction: 'higher',
       getValue: (c) => c.scores.overall,
       render: (c) => `${c.scores.overall}/100`,
+    },
+    {
+      label: 'Aprovação Popular nos Projetos (Votos)',
+      avg: 'Nota 0–10',
+      direction: 'higher',
+      getValue: (c) => Number(c.popularity?.popularity_score || 0),
+      render: (c) =>
+        c.popularity && c.popularity.total_votes > 0
+          ? `${Number(c.popularity.popularity_score).toFixed(1)}/10 (${Number(c.popularity.approval_pct).toFixed(0)}% apoio • ${c.popularity.total_votes}v)`
+          : 'Sem votos',
     },
     {
       label: 'Projetos Normativos (PL / PLC / Res.)',

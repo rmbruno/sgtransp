@@ -201,6 +201,36 @@ export interface PropositionCitizenCheck {
   created_at: string
 }
 
+export interface CouncilorPopularityStats {
+  councilor_id: string
+  total_votes: number
+  apoio_votes: number
+  ressalvas_votes: number
+  nao_apoio_votes: number
+  voted_propositions_count: number
+  approval_pct: number
+  rejection_pct: number
+  popularity_score: number
+  has_min_sample: boolean
+}
+
+export interface PropositionVoteTotal {
+  proposition_id: string
+  councilor_id: string | null
+  proposition_type: string
+  number: string
+  year: number
+  author_name: string
+  summary: string
+  ai_plain_summary: string | null
+  total_votes: number
+  apoio_votes: number
+  ressalvas_votes: number
+  nao_apoio_votes: number
+  approval_pct: number
+  rejection_pct: number
+}
+
 export interface Session {
   id: string
   legislature_id: string

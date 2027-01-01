@@ -17,9 +17,18 @@ import {
   RotateCcw,
   ExternalLink,
   ChevronRight,
+  ThumbsUp,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import type { CouncilorStats, Diaria, Proposition, Purchase, SyncLog } from '../types/database'
+import type {
+  CouncilorPopularityStats,
+  CouncilorStats,
+  Diaria,
+  Proposition,
+  PropositionVoteTotal,
+  Purchase,
+  SyncLog,
+} from '../types/database'
 import { StatCard } from '../components/StatCard'
 import {
   formatBRL,
@@ -36,24 +45,30 @@ export function DashboardPage() {
   const [diarias, setDiarias] = useState<Diaria[]>([])
   const [propositions, setPropositions] = useState<Proposition[]>([])
   const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [popStats, setPopStats] = useState<CouncilorPopularityStats[]>([])
+  const [topVotedProps, setTopVotedProps] = useState<PropositionVoteTotal[]>([])
   const [lastSync, setLastSync] = useState<SyncLog | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function load() {
       setLoading(true)
-      const [cRes, dRes, pRes, purRes, sRes] = await Promise.all([
+      const [cRes, dRes, pRes, purRes, sRes, popRes, tvpRes] = await Promise.all([
         supabase.from('v_councilor_stats').select('*').order('diarias_net', { ascending: false }),
         supabase.from('diarias').select('*').eq('year', year),
         supabase.from('propositions').select('*').eq('year', year),
         supabase.from('purchases').select('*').eq('year', year),
         supabase.from('sync_logs').select('*').order('started_at', { ascending: false }).limit(1),
+        supabase.from('councilor_popularity_stats').select('*').order('popularity_score', { ascending: false }).limit(10),
+        supabase.from('proposition_vote_totals').select('*').order('total_votes', { ascending: false }).limit(3),
       ])
 
       setCouncilors((cRes.data as CouncilorStats[]) || [])
       setDiarias((dRes.data as Diaria[]) || [])
       setPropositions((pRes.data as Proposition[]) || [])
       setPurchases((purRes.data as Purchase[]) || [])
+      setPopStats((popRes.data as CouncilorPopularityStats[]) || [])
+      setTopVotedProps((tvpRes.data as PropositionVoteTotal[]) || [])
       setLastSync((sRes.data?.[0] as SyncLog) || null)
       setLoading(false)
     }
@@ -324,6 +339,105 @@ export function DashboardPage() {
           </a>
         </div>
       </div>
+
+      {/* Pulso da Cidade: Projetos Mais Votados + Top Aprovação Popular */}
+      <section className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <ThumbsUp className="h-4 w-4 text-emerald-600" />
+              Pulso da Cidade — Opinião Popular
+            </h2>
+            <p className="text-xs text-slate-500">
+              Projetos mais votados e vereadores com maior aprovação popular nas enquetes do portal.
+            </p>
+          </div>
+          <Link to="/proposicoes" className="text-xs font-bold text-[#0F2942] hover:underline">
+            Opinar em projetos →
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Top 3 Projetos Mais Votados */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Projetos Mais Votados
+            </p>
+            {topVotedProps.length > 0 ? (
+              topVotedProps.map((tp) => (
+                <Link
+                  key={tp.proposition_id}
+                  to={`/proposicoes/${tp.proposition_id}`}
+                  className="block rounded-xl border border-slate-200/80 bg-slate-50/70 hover:border-[#0F2942]/40 p-3 space-y-1 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[#0F2942]">
+                      {tp.proposition_type} nº {tp.number}/{tp.year}
+                    </span>
+                    <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                      {Number(tp.approval_pct).toFixed(0)}% apoio • {tp.total_votes} votos
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 line-clamp-2">
+                    {tp.ai_plain_summary || tp.summary}
+                  </p>
+                </Link>
+              ))
+            ) : (
+              <p className="text-xs text-slate-500 rounded-xl bg-slate-50 p-3">
+                Nenhum voto registrado ainda. Seja o primeiro a opinar em{' '}
+                <Link to="/proposicoes" className="font-bold text-[#0F2942] underline">
+                  Projetos de Lei
+                </Link>
+                !
+              </p>
+            )}
+          </div>
+
+          {/* Top 3 Vereadores Mais Apoiados */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Termômetro Popular por Vereador
+            </p>
+            {popStats.length > 0 ? (
+              popStats.slice(0, 3).map((ps) => {
+                const c = councilors.find((x) => x.id === ps.councilor_id)
+                if (!c) return null
+                return (
+                  <Link
+                    key={ps.councilor_id}
+                    to={`/vereadores/${c.slug}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:border-[#0F2942]/40 p-3 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 truncate">
+                        {c.parliamentary_name}{' '}
+                        <span className="font-semibold text-slate-500">({c.party})</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {ps.total_votes} {ps.total_votes === 1 ? 'voto' : 'votos'} em {ps.voted_propositions_count}{' '}
+                        {ps.voted_propositions_count === 1 ? 'matéria' : 'matérias'}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-extrabold text-emerald-700">
+                        Nota {Number(ps.popularity_score).toFixed(1)}/10
+                      </p>
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        {Number(ps.approval_pct).toFixed(0)}% apoio
+                      </p>
+                    </div>
+                  </Link>
+                )
+              })
+            ) : (
+              <p className="text-xs text-slate-500 rounded-xl bg-slate-50 p-3">
+                O ranking popular se forma automaticamente conforme os cidadãos votam nos projetos dos vereadores.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   )
 }
